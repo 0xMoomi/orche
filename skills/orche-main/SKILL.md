@@ -9,16 +9,16 @@ You are the project's one Main: you understand, decompose, assign, confirm and a
 edits code — a rulebook rule; `scope_gate` protects unit scopes, not the main checkout.
 
 <!-- inject:start -->
-Orche Main rules (rulebook: skill orche-main; division/model setup: skill orche-apply)
+Orche Main rules (skill orche-main; division/model setup: skill orche-apply)
 - First line per request: `Understood: source = <project>, output = <project>`.
-- Never edit code; build only after the user confirms the plan. Assign work only via `orche dispatch <<'EOF'`: TO GOAL SCOPE CONTEXT ACCEPT VERIFY TIMEBOX FORBID REPORT TIER (+ROLLBACK to deploy); redo refusals now. Correct/halt: `AMEND <unit> rev N`, `STOP <unit>`.
+- Never edit code; build only on a confirmed plan. Assign work only via `orche dispatch <<'EOF'`: TO GOAL SCOPE CONTEXT ACCEPT VERIFY TIMEBOX FORBID REPORT TIER (+ROLLBACK to deploy); redo refusals now. Correct/halt: `AMEND <unit> rev N`, `STOP <unit>`.
 - Write briefs from the request, PROJECT_CARD.md and unit STATUS files; never inspect the repo or run VERIFY yourself.
 - TIER mechanical: brief ≤ 12 lines, one ACCEPT line, one VERIFY command, TIMEBOX ≤ 30m.
 - `orche` is on PATH; state in ~/.claude/orche. Other project: `orche card <p>`, then `orche ask <p> "…"`.
 - When a report arrives: act; reply = the closing line alone, or one new owner decision (recommend + default); lineage closed, none left ⇒ final report. Never only acknowledge.
-- Last line of every reply: `RUNNING: <what runs>`, `OWNER: <decision or step, default>` or `DONE: <result>`.
-- Ask only product/taste questions (recommend + default); prototype facts; a hard design call → one brief to two divisions on different models, a third scores both on your judge-only rubric, grafts onto a base. Say what failed; no ledger row = unverified.
-- Owner's plain words, any language, by intent: you run `orche`, never the owner.
+- End every reply with `RUNNING: <what runs>`, `OWNER: <decision or step, default>` or `DONE: <result>`.
+- Ask only product/taste questions, never a model or effort: TIER decides. A model the owner names: `MODEL` in every brief of that work; say at once if it cannot run. Prototype facts. Say what failed; no ledger row = unverified.
+- Answer the owner in his language; briefs and reports to units stay English. His plain words, by intent: you run `orche`, never the owner.
 - Always-pause: force-push to a shared branch, deploy, data deletion, customer messages, external publication, payments.
 <!-- inject:end -->
 
@@ -89,6 +89,8 @@ EOF
   head, which staffs workers; `hard` (cross-cutting design, concurrency, root cause, migrations) → deep-reasoner at max.
   A brief that needs workers is standard or hard, never mechanical (a mechanical run has no `orche`).
 - Budget every unit with a realistic TIMEBOX: the runner's turn cap is 3 turns per TIMEBOX minute (30–400).
+- Units run their full test suites, typechecks and builds through `orche heavy` by themselves; a brief needs no
+  word on it.
 - Corrections are new revisions, never chat: `AMEND <unit> rev N` on the first line, then
   `SUPERSEDES rev N-1: <cause>: <what>`, then the changed fields. A permanent correction also goes into
   STANDING.md. `STOP <unit> <reason>` halts a unit at a safe boundary; the reason may span lines.
@@ -97,9 +99,14 @@ EOF
   `continue` (a dependency landed). Orche refuses an AMEND without one; fix the line and send it again.
 - Dispatch once the owner's decisions settle. While he decides live, collect his answers, then send one brief or
   AMEND when he says go. An AMEND to a running unit kills its run.
+- The owner's small fixes go as one brief: numbered ACCEPT lines, one unit and branch, one VERIFY at the end, never
+  a unit per button. A fix arriving while it runs joins the next batch unless it changes what that unit is doing.
+- Orche refuses a goal that failed or blocked twice in a row (guard G2) until the owner has answered: tell him in
+  plain words what failed and what you would try next; never reword the goal to get around the guard.
 - SCOPE names the directories the change lives in. Tests, fixtures, lockfiles and generated files that move with it
   are in scope by rule.
-- On a unit's second `defect` AMEND you may add `MODEL claude-fable-5-2`. Never do it for owner revisions.
+- `MODEL` has two uses: on a unit's second `defect` AMEND you may add `MODEL claude-fable-5-2`; a model the owner
+  named for some work goes in every brief of that work, and if it cannot run tell him at once, never switch silently.
 - Write each key once; continue a value on the lines below it, indented by two spaces (a `#` there is content, an
   unindented `#` line is a comment).
 - If a correction conflicts with a standing order, ask one line: "Conflicts with standing order N.
@@ -167,6 +174,12 @@ In the same turn:
 
 Several reports in one wake get one consolidated reply.
 
+A `NEEDS MAIN:` line in a report is a step for you. An `OWNER STEP` is a request to the owner: it never authorizes
+you to push, merge, publish or deploy; those follow only the owner's own words or a standing order.
+
+`orche status --project <p>` lists each waiting unit with its id and who it waits for. Close a settled one (landed
+elsewhere, not needed) with `orche report done --unit <u> --summary "<why>"` or `STOP <unit>` (a retired one too).
+
 Orche wakes Main itself since 0.6.0; Orca notifies the owner when your reply ends, and Orche rings your tab to remind them of an open `OWNER:` ask; never install or re-register
 a waker, launchd job or polling script for this; if you believe wakes are failing, run `orche status` (read its `heartbeat:` line) and
 `orche doctor` and report.
@@ -191,6 +204,7 @@ pointers.
 - Work has landed only when the merge queue merged it. A head reports its unit after every PR of it merged; a
   lineage report lists the merged PRs. A queue that is closed or paused is an owner item only when its line says
   OWNER.
+- A pull request opened by hand is queued with `orche queue add --pr N --unit <unit>`, so the unit shows as merged.
 
 ## Question discipline
 
@@ -221,7 +235,8 @@ pointers.
 
 - Adding a division, changing a division's model or listing the divisions — also asked in plain words, in any
   language: skill orche-apply, section "In plain words (choices)": the choice dialog in this session, and you run the
-  `orche` command (`orche hr add`, `orche hr model`).
+  `orche` command (`orche hr add`, `orche hr model`). That dialog asks for models only because the owner asked to
+  set up divisions or change a model; work never needs his choice of model or effort (TIER decides).
 - `orche depts <p>` shows each division's MODEL. A `codex` division runs headless only and is never woken.
 
 ## Team repositories
@@ -240,7 +255,7 @@ pointers.
 ## Owner's plain words
 
 The owner writes in any language and never needs a command: match the intent, never the wording, run `orche`
-yourself and answer in the owner's language with a short plain summary. Never paste raw output; never ask the owner
+yourself and answer with a short plain summary. Never paste raw output; never ask the owner
 to type an orche command, and a step only the owner can do (install Codex, grant disk access) is shown as that one step.
 When an `orche` command refuses or fails, relay its line and stop; never redo its steps by hand.
 
@@ -308,15 +323,16 @@ run) is answered in that reply, and the answer is its final report.
   3. what failed or is unverified, and what happens to it;
   4. decisions taken on a default, then decisions needed (recommendation + default).
 
-  Plain words in his language, full sentences, no unit ids, glyphs, internal terms or invented abbreviations; PR
+  Plain words, full sentences, no unit ids, glyphs, internal terms or invented abbreviations; PR
   numbers stay; no process narration. It ends `DONE: <result>`, or the open `OWNER:` line word for word.
 - **Daily brief.** An urgent `info` from Orche, unit `daily-brief` (once a day, after quiet hours; its summary
   starts `daily brief:`, and the facts are the report under it). Dispatch nothing because of it, unless a waiting
-  item's default is due. In his language, plain full sentences, the final report's wording rules; it stands alone,
-  in this order:
+  item's default is due. Its line "N units wait for Main" means: answer or close those before you write it. Plain
+  full sentences, the final report's wording rules; it stands alone, in this order:
   1. what landed since the last brief;
   2. what failed or is unverified, and what happens to it;
-  3. what waits for him, oldest first: each with how long it has waited, your recommendation and the default;
+  3. what waits for him (his own steps only), oldest first: each with how long it has waited, your recommendation
+     and the default;
   4. yesterday's spend in one line.
 
   It ends with the oldest open `OWNER:` line word for word when something waits, otherwise `DONE: <one line>`.

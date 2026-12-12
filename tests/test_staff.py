@@ -361,6 +361,14 @@ class KnowledgeTest(StaffCase):
         self.assertEqual([r["prompt"] for r in staff.recent(self.reg(), "acme")],
                          ["what about the docs?", None, "ship the pricing page"])
 
+    def test_the_card_line_counts_only_what_waits_for_the_owner(self):
+        """c132: `needs you` counts the open ask and the units blocked on an owner step, never a question that
+        waits for Main."""
+        inbox.write(inbox.make("acme-a-20261029-1", "div-acme-build", "main-acme", "blocked", summary="no db",
+                               owner="approve the staging spend"))
+        inbox.write(inbox.make("acme-b-20261029-2", "div-acme-build", "main-acme", "question", summary="which rule?"))
+        self.assertTrue(staff.card_line(self.reg(), "acme").startswith("acme: needs you 1 · "))
+
     def test_session_start_fits_the_cap_newest_first(self):
         path = self.main_transcript()
         base = dt.datetime(2026, 10, 29, 6, tzinfo=dt.timezone.utc)

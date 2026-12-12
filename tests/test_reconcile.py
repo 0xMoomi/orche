@@ -360,6 +360,25 @@ class DelivererRepairTest(RepairCase):
         self.assertEqual(started, [b.unit])                        # cap 1, never escalated
         self.assertFalse(any("action=escalate" in e for e in self.events()))
 
+    def test_a_busy_unit_stopped_since_is_not_restarted(self):
+        """A STOP marker at or after the busy record cancels the restart (as for held); an older one does not."""
+        b = self.brief()
+        path = self.run_json(b, stop_reason="busy", finished=(T0 - dt.timedelta(minutes=11)).isoformat())
+        marker = runs._marker("acme-shop", b.unit)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("")
+        rec = path.stat().st_mtime_ns
+        os.utime(marker, ns=(rec, rec))
+        with mock.patch.object(runs, "start", side_effect=AssertionError("restarted")), \
+                mock.patch.object(runs, "running", lambda *a: None):
+            self.assertEqual(self.run_at(0)[1], [])
+            self.assertEqual(self.run_at(100)[1], [])
+        os.utime(marker, ns=(rec - 10**9, rec - 10**9))                 # a STOP before the record
+        started = []
+        with mock.patch.object(runs, "start", started.append), mock.patch.object(runs, "running", lambda *a: None):
+            self.run_at(101)
+        self.assertEqual(started, [b.unit])
+
     def test_a_busy_stop_older_than_its_brief_is_ignored(self):
         b = self.brief()
         path = self.run_json(b, stop_reason="busy", finished=(T0 - dt.timedelta(minutes=30)).isoformat())

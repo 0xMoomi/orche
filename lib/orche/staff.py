@@ -493,10 +493,11 @@ def fit(rows, room) -> tuple:
 
 
 def card_line(reg, key) -> str:
-    """`<project>: needs you N · running N · finished N · newest: <goal>` from the project's card."""
+    """`<project>: needs you N · running N · finished N · newest: <goal>` from the project's card; `needs you`
+    counts the open ask and the units blocked on an owner step, never one that waits for Main."""
     from . import project
     d = project.card(reg, key)
-    needs = (1 if d["owner"] else 0) + len(d["blocked"])
+    needs = (1 if d["owner"] else 0) + sum(1 for u in d["blocked"] if u["waits_for"] == "owner")
     newest = next((x["goal"] for x in d["open"] + d["closed"] if x.get("goal")), "")
     return (f"{key}: needs you {needs} · running {d['open_total']} · finished {len(d['closed'])}"
             + (f" · newest: {newest}" if newest else ""))

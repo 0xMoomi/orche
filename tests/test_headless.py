@@ -91,16 +91,18 @@ class ArgvTest(TempHomeCase):
                 self.assertEqual(headless.argv(call, cfg), want)
 
     def test_project_gates_are_the_plugin_pretooluse_hooks(self):
-        """D8: the --settings JSON is compact, holds only PreToolUse, and flattens to exactly the
-        PreToolUse hooks a pane gets from hooks/hooks.json (env_read_gate and scope_gate today)."""
+        """D8: the --settings JSON is compact, holds only PreToolUse hooks, flattening to exactly the
+        PreToolUse hooks a pane gets from hooks/hooks.json (env_read_gate and scope_gate today), and empty
+        commit and pull request attribution texts (a worker never adds an AI attribution line)."""
         got = headless.argv(project(effort="high", tag="r-1", allowed="Read,Edit", append_file=PERSONA), {})
         self.assertEqual(got[-2], "--settings")
         self.assertEqual(got.count("--settings"), 1)
         value = got[-1]
         data = json.loads(value)
         self.assertEqual(json.dumps(data, separators=(",", ":")), value)
-        self.assertEqual(list(data), ["hooks"])
+        self.assertEqual(list(data), ["hooks", "attribution"])
         self.assertEqual(list(data["hooks"]), ["PreToolUse"])
+        self.assertEqual(data["attribution"], {"commit": "", "pr": ""})
         flat = [("PreToolUse", e.get("matcher"), h["command"])
                 for e in data["hooks"]["PreToolUse"] for h in e["hooks"]]
         want = [h[:3] for h in install_settings.plugin_hooks(paths.PLUGIN_ROOT) if h[0] == "PreToolUse"]
@@ -130,10 +132,12 @@ class ArgvTest(TempHomeCase):
             write({"PreToolUse": [{"matcher": "Bash", "hooks": [
                 {"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/a\" x ${CLAUDE_PLUGIN_ROOT}"}]}]})
             self.assertEqual(json.loads(headless.argv(project(), {})[-1]), {"hooks": {"PreToolUse": [
-                {"matcher": "Bash", "hooks": [{"type": "command", "command": f'"{root}/a" x {root}'}]}]}})
+                {"matcher": "Bash", "hooks": [{"type": "command", "command": f'"{root}/a" x {root}'}]}]},
+                "attribution": {"commit": "", "pr": ""}})
             write({"PreToolUse": [{"hooks": [{"type": "command", "command": "b"}]}]})
             self.assertEqual(json.loads(headless.argv(project(), {})[-1]),
-                             {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "b"}]}]}})
+                             {"hooks": {"PreToolUse": [{"hooks": [{"type": "command", "command": "b"}]}]},
+                              "attribution": {"commit": "", "pr": ""}})
 
     def test_project_call_without_readable_gates_raises(self):
         """A project worker without its gates must not start silently; sealed and blank do not read."""

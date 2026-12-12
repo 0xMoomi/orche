@@ -2,7 +2,8 @@
 
 Built-in commands: `version`, `projects`. Further commands live in
 `lib/orche/cmd_*.py`; each module exposes `register(subparsers)` and is
-discovered by name, so adding a module needs no edit here. A command handler
+discovered by name, so adding a module needs no edit here; add-ons in
+ORCHE_HOME/addons may register more (lib/orche/addons.py). A command handler
 is set with `parser.set_defaults(func=handler)`; `handler(args)` returns the
 exit code (0 ok, 1 user error, 2 not found, 3 blocked by policy).
 
@@ -35,8 +36,9 @@ GLOBAL_DESTS = {"json", "dry_run"}
 GROUPS = (
     ("What you say to Main (Main runs these for you; you can run them too)",
      ("init", "status", "projects", "dispatch", "hr", "feat", "sleep", "wake", "stage", "flow", "queue", "review",
-      "secret", "dev", "auth", "jev", "metrics", "update", "install", "uninstall", "doctor", "version")),
-    ("What Main and the units run", ("ask", "card", "decide", "depts", "discard", "report", "ledger", "errand")),
+      "secret", "dev", "auth", "jev", "metrics", "update", "install", "uninstall", "doctor", "addons", "version")),
+    ("What Main and the units run",
+     ("ask", "card", "decide", "depts", "discard", "report", "ledger", "errand", "heavy")),
     ("What Orche runs by itself",
      ("nudge", "deliver", "reconcile", "statusline", "run", "janitor", "intake", "triage")),
 )
@@ -88,12 +90,16 @@ def _check_global_flags(subparsers, trail=()):
 
 
 def _register(subparsers, lib_dir=None):
-    """Register built-ins, then every `cmd_*.py` module's `register(subparsers)`."""
+    """Register built-ins, then every `cmd_*.py` module's `register(subparsers)`, then the add-ons' commands
+    (lib/orche/addons.py): an add-on whose commands take a registered name or redeclare a global flag is
+    logged and skipped, so a broken add-on never stops the CLI."""
     subparsers.add_parser("version", help="print the Orche version").set_defaults(func=cmd_version)
     subparsers.add_parser("projects", help="list registry projects").set_defaults(func=cmd_projects)
     for path in sorted(Path(lib_dir or LIB / "orche").glob("cmd_*.py")):
         _load_module(path).register(subparsers)
     _check_global_flags(subparsers)
+    from orche import addons
+    addons.commands(subparsers, check=_check_global_flags)
 
 
 def _grouped(subparsers) -> str:

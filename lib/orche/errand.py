@@ -326,9 +326,10 @@ def _block(goal, context, timebox):
         raise ValueError(str(exc).removeprefix(brief.REFUSE)) from None
 
 
-def _standing(reg, key):
+def _standing(reg, m):
+    """The STANDING text of Staff `m`'s errand brief, with the add-ons' text for it (dispatch.standing_text)."""
     from . import dispatch
-    return dispatch.standing_text(reg, key)
+    return dispatch.standing_text(reg, m.project, to=m.session)
 
 
 def _peek(m, goal) -> str:
@@ -347,7 +348,7 @@ def _peek(m, goal) -> str:
 
 
 def _write(reg, m, block):
-    return brief.write(block, m, m.session, _standing(reg, m.project))
+    return brief.write(block, m, m.session, _standing(reg, m))
 
 
 def start(reg, session, goal, context="", timebox=None, *, dry_run=False) -> str:
@@ -398,7 +399,7 @@ def answer(reg, session, unit, text, *, dry_run=False) -> int:
                       session, unit)
     if dry_run:
         return b.rev + 1
-    nb = brief.write(block, m, m.session, _standing(reg, m.project), prior=b)
+    nb = brief.write(block, m, m.session, _standing(reg, m), prior=b)
     log.log("events", f"errand answer unit={unit} project={m.project} rev={nb.rev}")
     _run(m, nb)
     return nb.rev

@@ -34,7 +34,7 @@ reconcile/heartbeat.json last. Classes:
   `deferred` one (a runner dispatch from inside a Codex sandbox) at once, its first try in that pass;
 - drain <unit>: that pointer's revision ran, runs or was reported on (never a STOP) -> drained at
   once under the target's `.deliver.lock` taken non-blocking (uncapped, nothing else is touched);
-- busy <unit>: RUN.json of the current revision says `stop_reason: busy`, no run live ->
+- busy <unit>: RUN.json of the current revision says `stop_reason: busy`, no run live, no STOP since ->
   `orche run <unit>` once (cap 1, no escalation); while its project (or all projects) is at the slot
   cap the restart waits and spends nothing, and a restart that came back busy again is a fresh try (R34);
 - held <unit> (0.9.0): RUN.json says `held` or `usage_limit`, no run live, no STOP since,
@@ -57,6 +57,10 @@ reconcile/heartbeat.json last. Classes:
 - janitor (a full pass only, after review): the janitor's last pass a day old (janitor.due) and none running
   -> `orche janitor run` started detached (janitor.heartbeat), never inline; also when a brief day began
   after its last pass and a daily brief is not built yet (flow.daily);
+- addons (a full pass only, after janitor): an add-on defines `tick` (lib/orche/addons.py) -> `orche addons tick`
+  started detached on every pass, never inline; its own lock (addons-state/.tick.lock) keeps runs from
+  overlapping, so the pass keeps no timer; routine, so no events line and no output line (a failed start
+  prints one; `--dry-run` says `would start the add-ons' tick`);
 - daily <project> (after janitor): the daily brief the janitor's pass built for the day, not sent yet,
   outside quiet hours, the project not paused -> one urgent `info` from `orche` to Main, once a day;
 - silent <unit>: the target's newest unit, a pane unit (never Main) whose dispatch was delivered,
@@ -64,8 +68,10 @@ reconcile/heartbeat.json last. Classes:
   idle SILENT_IDLE_S or whose rev is SILENT_TIMEBOX × TIMEBOX old -> `orche deliver --remind` once
   per revision; SILENT_ESCALATE_S later (or at 2 × TIMEBOX) one urgent `info` to the brief's sender;
   a headless run (runs/progress.py) whose process is alive but whose stream printed no event for
-  SILENT_RUN_S is silent too (no reminder: nothing can be typed into it); at SILENT_RUN_ESCALATE_S without
-  any event (a tool call in progress included) one urgent `info` to the brief's sender, once per run; never a kill;
+  SILENT_RUN_S is silent too (no reminder: nothing can be typed into it), unless a tool call is open and its
+  command still runs (claude has a live descendant outside its own process group); at SILENT_RUN_ESCALATE_S
+  without any event (any other open tool call included) one urgent `info` to the brief's sender, once per run;
+  never a kill;
 - lineage (flow.lineage, before owner): a lineage close a crash or a busy lock missed (repair); then
   a session holding a `quiet: "batch"` pointer and no waking one gets its batch's close when the batch
   is complete, else one urgent wake when every unit it waits on is past its TIMEBOX deadline or the
@@ -278,11 +284,12 @@ def _stamp(at) -> str:
 
 
 def _busy(reg, now, keys, cfg_all=None) -> list:
-    """busy and held conditions from the projects' RUN.json files (one scan). busy: a unit whose
-    RUN.json (as new as its BRIEF.md) says `stop_reason: busy`, no run live; not ready while its
-    project is at the slot cap (runs.at_cap: the attempt is not spent, R34). Age: since the record's
-    `finished`. held (§8.5): `held` or `usage_limit`, no run live, no STOP marker since the record,
-    its vendor's hold over (flow/usage.py); age since that hold's `until`; one episode per record."""
+    """busy and held conditions from the projects' RUN.json files (one scan). Neither while a STOP marker is
+    at or after the record (runs.marker_time; a STOP that came after the run gave up cancels its restart).
+    busy: a unit whose RUN.json (as new as its BRIEF.md) says `stop_reason: busy`, no run live; not ready
+    while its project is at the slot cap (runs.at_cap: the attempt is not spent, R34). Age: since the
+    record's `finished`. held (§8.5): `held` or `usage_limit`, no run live, its vendor's hold over
+    (flow/usage.py); age since that hold's `until`; one episode per record."""
     from . import runs
     out, full = [], {}
     per_pass = runs.caps(cfg_all)[1]
@@ -295,6 +302,9 @@ def _busy(reg, now, keys, cfg_all=None) -> list:
             at = units.parse_iso(rec.get("finished"))
             if b is None or not b.rev or at is None or runs.running(key, unit):
                 continue
+            stop = runs.marker_time(key, unit)
+            if stop is not None and stop >= mtime_ns:
+                continue
             to = str(rec.get("to") or b.to)
             if reason == "busy":
                 if key not in full:
@@ -303,8 +313,8 @@ def _busy(reg, now, keys, cfg_all=None) -> list:
                                      ready=not full[key], rev=b.rev, to=to, info={"since": rec.get("finished")}))
                 continue
             vendor = str(rec.get("held_vendor") or rec.get("vendor") or "claude")     # the stage's vendor (R9)
-            hold, stop = usage.read(vendor), runs.marker_time(key, unit)
-            if usage.is_active(hold, now) or (stop is not None and stop >= mtime_ns):
+            hold = usage.read(vendor)
+            if usage.is_active(hold, now):
                 continue
             until = usage.until_of(hold)
             since = until if until is not None and until > at else at
@@ -398,11 +408,17 @@ def _silent(reg, r, now, keys, terms, cfg_all) -> list:
 
 def _silent_runs(reg, now, keys) -> list:
     """silent conditions of headless runs: a live run (its lock's process and claude alive) whose progress
-    record's last event is SILENT_RUN_S old; ready (the note is due) at SILENT_RUN_ESCALATE_S. One episode a run."""
-    out = []
+    record's last event is SILENT_RUN_S old; ready (the note is due) at SILENT_RUN_ESCALATE_S. One episode a run.
+    Never while a tool call is open and its command still runs (_command_runs; the process table is read once a
+    pass, and only when a run needs it)."""
+    from . import runs
+    out, table = [], []
     for key, _root in _projects(reg, keys):
-        for v in progress.views(key, now):
+        for lock in runs.live(key):
+            v = progress.view(lock, now)
             if not v["live_record"] or not v["alive"] or (v["quiet_s"] or 0) < SILENT_RUN_S:
+                continue
+            if v["tool_open_s"] is not None and _command_runs(lock, table):
                 continue
             b = brief.find(reg, str(v["unit"]), project=key)
             if b is None or not b.rev:
@@ -413,6 +429,23 @@ def _silent_runs(reg, now, keys) -> list:
                                  info={"headless": True, "run_id": v["run_id"],
                                        "detail": progress.line(v).split("  ", 1)[-1]}))
     return out
+
+
+def _command_runs(lock, table) -> bool:
+    """The run's claude (the lock's `child_pid`) has a live descendant outside its own process group (the lock's
+    `pgid`): the open tool call's command, which Claude Code starts in a group of its own; claude's own helpers
+    (caffeinate) stay in its group. `table` caches the pass's procs.table() (None when unreadable: no proof, the
+    run stays silent)."""
+    child = lock.get("child_pid")
+    if not isinstance(child, int) or isinstance(child, bool):
+        return False
+    if not table:
+        table.append(procs.table())
+    rows = table[0]
+    if rows is None:
+        return False
+    group, under = lock.get("pgid") or child, procs.descendants(rows, child)
+    return any(p.pid in under and p.pgid != group for p in rows)
 
 
 def _dispatches(reg, m, session, late, now) -> list:
@@ -1303,6 +1336,7 @@ def _pass(cfg_all, cfg, now, started, dry_run, out, keys=None, as_json=False) ->
     if dry_run:
         later = build.heartbeat(reg, scope(), True, started + BUDGET_S)
         later += janitor.heartbeat(True) if keys is None else []
+        later += addon_tick(True) if keys is None else []
         later += daily.heartbeat(reg, now, True, scope(), cfg_all)
         for row in shut + notes:
             emit(row, row["line"])
@@ -1359,6 +1393,10 @@ def _pass(cfg_all, cfg, now, started, dry_run, out, keys=None, as_json=False) ->
         log.log("events", "reconcile action=janitor attempt=1/1" + (f" failed={row['failed']}" if row["failed"] else ""))
         emit(row, row["line"] + (f" (failed: {row['failed']})" if row["failed"] else ""))
         done += 1
+    _phase("addons")       # an add-on's periodic work, detached on every full pass (its lock stops overlaps)
+    for row in addon_tick(False) if keys is None else []:
+        if row["failed"]:
+            emit(row, f"{row['line']} (failed: {row['failed']})")
     _phase("daily")        # the daily brief the janitor's pass built: one waking pointer to Main, once a day
     for row in daily.heartbeat(reg, now, False, scope(), cfg_all):
         log.log("events", f"reconcile action=daily-brief project={row['project']} target={row['target']} "
@@ -1381,6 +1419,24 @@ def _pass(cfg_all, cfg, now, started, dry_run, out, keys=None, as_json=False) ->
     write_heartbeat(now, cfg, took, done, unreadable=sorted(blocked),
                     readable=[k for k in every if k not in blocked and k not in shielded])
     return done_json()
+
+
+def addon_tick(dry_run) -> list:
+    """The class `addons`: when an add-on defines `tick`, `orche addons tick` started detached (never inline: an
+    add-on's tick may be slow). One row as the janitor's, or none."""
+    from . import addons
+    if not addons.has("tick"):
+        return []
+    failed = None
+    if not dry_run:
+        try:
+            procs.spawn_orche(["addons", "tick"], paths.orche_home() / "logs" / "addons.log")
+        except Exception as exc:  # noqa: BLE001 - due again next pass
+            failed = type(exc).__name__
+            log.log("hooks", f"reconcile: addons: {failed}: {exc}")
+    return [{"action": "addons-tick", "class": "addons", "project": None, "target": "addons", "rev": None,
+             "attempt": 1, "cap": 1, "failed": failed,
+             "line": f"{'would start' if dry_run else 'start'} the add-ons' tick"}]
 
 
 def _sweep_row(project, target, line) -> dict:

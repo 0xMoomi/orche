@@ -3,6 +3,61 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.23.0 — 2026-12-12
+
+This release folds in what eight projects had to write as standing orders over a month of daily use.
+
+### Added
+
+- `orche heavy -- <command>` runs a full test suite, typecheck, build or pre-push check under one
+  machine-wide lock: at most `runner.heavy_slots` (2) of them at once, `--exclusive` for anything that
+  measures time, the wait printed so callers see it. Units run their heavy commands through it by
+  themselves, so many units no longer push the machine to full load.
+- Add-ons: Orche loads optional packages from `ORCHE_HOME/addons/<name>/`. An add-on may add commands,
+  text to every brief and to Main's session start, doctor rows and periodic work; a broken add-on is
+  logged and skipped, `ORCHE_ADDONS=0` turns them all off, and `orche update` pulls each one that is a
+  git checkout. `orche addons` lists them.
+
+### Changed
+
+- Units verify once: focused tests while working, the full VERIFY once on the final commit, and a brief
+  with several fixes makes them all first and verifies once. Main sends the owner's small fixes as one
+  brief with numbered ACCEPT lines instead of one unit per fix.
+- Finished worktrees go at once: the merge queue retires the landed branch's worker at landing (no 7-day
+  wait), and the janitor removes a worktree a unit added itself once its branch has landed and it is
+  clean. Nothing that has not landed or holds uncommitted work is removed, and nothing is forced.
+- A goal that failed or blocked twice in a row is not sent again until the owner has answered; Main tells
+  him what failed and what it would try.
+- `orche status --project <p>` lists every waiting unit, however old, with who it waits for. The daily
+  brief and the status line count as the owner's only what asks the owner; questions for Main are counted
+  as Main's.
+- Main never asks the owner to choose a model or effort level (TIER decides), pins a model the owner
+  names, and answers the owner in the language he writes in.
+- A report rules on each ACCEPT line (`ACCEPT n: met | not met | unverifiable`), an `OWNER:` line is only
+  for a step only the owner can take (what Main can do is `NEEDS MAIN:`), and an owner step never
+  authorizes Main to push, merge or deploy.
+- The queue's size gate counts product lines only (docs, lockfiles and tests do not count), the
+  `[skip ci]` rule reads the head commit only, and a ledger row also counts for a later commit with the
+  identical tree.
+- The squash merge carries the PR title with its number and the PR body, never GitHub's default built
+  from commit messages, and AI attribution lines are stripped from PR bodies and merge messages.
+  Headless workers run with commit and PR attribution off.
+- The push timeout is `publish.push_timeout_s` (default 1800), per project, for repositories whose
+  pre-push hook runs a long verification.
+
+### Fixed
+
+- A Build unit that made no commit (coordination, read-only or install work) ends done instead of
+  unverified, and a git worktree nested in a unit's worktree no longer counts as uncommitted work.
+- A STOP also cancels the heartbeat's later restart of a unit that was waiting for its target, and a STOP
+  to a retired target is recorded, so its wait ends.
+- No silence alarm while a worker's long command (a push, a verification) is still running.
+- A Main resumed inside its pane gets its identity back, so `orche dispatch` works without setting
+  `ORCHE_SESSION` by hand.
+- `orche queue add --pr N --unit <unit>` links a pull request opened by hand to its unit, so the unit
+  shows as merged.
+- The "no gate" refusal says exactly what the repository lacks.
+
 ## 0.22.1 — 2026-11-21
 
 ### Fixed

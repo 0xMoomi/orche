@@ -1,14 +1,15 @@
 """Janitor: state-based cleanup (SPEC §11).
 
 Only state retires things: registry `retired`, `docs/GRAVEYARD.md` pointer rows, a worktree gone
-from Orca (confirmed with `--apply-removed`), `orche discard`, a worker whose work landed and that is
-quiet `idle_days` (retired through hr; a retired worker's leftover worktree is removed through Orca).
-Age only touches regenerable artifacts. Sessions are archived, never deleted; files go to a 30-day
-trash, except git-ignored dependencies and build output, which are deleted outright with a row in the
-global graveyard only. A large git-ignored folder that is not known to be cheap to recreate is never
-deleted: one urgent `info` per project asks Main to put it to the owner (`asked` in state.json, once per
-path). Every action writes its GRAVEYARD row (and a manifest for archive and trash) before anything is
-removed.
+from Orca (confirmed with `--apply-removed`), `orche discard`, a worker whose work landed (retired through
+hr once nothing live or uncommitted holds it; a retired worker's leftover worktree is removed through Orca),
+a worktree Orche does not know whose HEAD landed (`git worktree remove`, never forced). The merge queue runs
+the last two for the landed branch right after its proof (landed_branch). Age only touches regenerable
+artifacts. Sessions are archived, never deleted; files go to a 30-day trash, except git-ignored dependencies
+and build output, which are deleted outright with a row in the global graveyard only. A large git-ignored
+folder that is not known to be cheap to recreate is never deleted: one urgent `info` per project asks Main
+to put it to the owner (`asked` in state.json, once per path). Every action writes its GRAVEYARD row (and a
+manifest for archive and trash) before anything is removed.
 
 Layout: `rules` decides (plan, no side effects), `discover` reads git/Orca/filesystem,
 `archive` / `trash` act, `graveyard` records. This module runs one pass and renders the report.
@@ -24,7 +25,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 
-from .. import config, log, paths, registry, roster, units, util
+from .. import config, log, paths, registry, roster, shell, units, util
 
 DEFAULTS = {
     # Opt-in: set config `janitor.codex_tmp` to an absolute path, e.g.
@@ -44,17 +45,19 @@ LOCK_STALE_S = 2 * 3600     # a `.pass.lock` this old belongs to a dead pass
 
 @dataclass
 class Candidate:
-    trigger: str            # retired | graveyard | orca-removed | landed | age:build-cache | age:costly | age:codex-tmp | age:scratch | age:trash
+    trigger: str            # retired | graveyard | orca-removed | landed | landed-stray | age:build-cache | age:costly | age:codex-tmp | age:scratch | age:trash
     action: str             # archive | trash | delete | purge | retire | remove | ask | skip
     target: str             # what the report shows
     reason: str
     size: int = 0
     kind: str = "path"      # path | sessions | purge | unit | worktree
     path: str = ""          # trash/delete/purge/remove/ask: absolute path
-    root: str = ""          # trash: base for the relative path kept inside the trash; delete: the worktree
+    root: str = ""          # trash: base for the relative path kept inside the trash; delete: the worktree;
+                            # landed-stray: the main checkout
     unit: str = ""          # sessions/unit: session name
     project: str = ""
-    files: list = field(default_factory=list)
+    ref: str = ""           # landed-stray: the branch (or detached commit) checked out there, which stays
+    files: list = field(default_factory=list)   # archive: transcripts; landed-stray: node_modules symlinks
     rows: list = field(default_factory=list)   # GRAVEYARD row hashes this candidate settles
     settle: bool = False    # a skip that still settles its rows (nothing left to do)
     result: str = ""
@@ -270,7 +273,7 @@ def _retire(ctx, cand):
 
 
 def _retire_landed(ctx, cand):
-    """A landed, quiet worker: `orche feat retire --yes` by the janitor (hr re-checks, with a fetch)."""
+    """A landed worker: `orche feat retire --yes` by the janitor (hr re-checks, with a fetch)."""
     from .. import hr                      # function level: hr/retire.py imports the janitor's modules
     unit = roster.Roster(ctx.reg).member(cand.unit)
     if unit is None or unit.kind != "feat":
@@ -303,6 +306,81 @@ def _remove(ctx, cand):
               lambda _: f"branch {branch} was tagged at retirement: git tag -l 'archive/feat-{name}-*'")(None)
     hr.remove_worktree(cand.path, rec.raw_worktree)
     return "removed"
+
+
+def _remove_stray(ctx, cand, by=ACTOR):
+    """A landed worktree Orche does not know (rules.stray_plan): one row in the global graveyard, its untracked
+    `node_modules` symlinks unlinked (never their targets), then `git worktree remove` from the main checkout,
+    never forced (git drops the record of a directory already gone); git's refusal is the error, nothing else is
+    tried. The branch stays."""
+    from . import graveyard
+    path, root = cand.path, cand.root
+    graveyard.record(None, f"worktree {path} on {cand.ref}", f"{cand.trigger}: {cand.reason}",
+                     f"git worktree add {path} {cand.ref}", by, project=cand.project, date=ctx.now.date())
+    for link in cand.files:
+        if os.path.islink(link) and units.is_within(os.path.dirname(link), path):
+            os.unlink(link)
+    res = shell.git(root, "worktree", "remove", path, timeout=120)
+    if not res.ok:
+        raise RuntimeError((res.err or res.out).strip()[:300] or f"git worktree remove exited {res.code}")
+    return "removed"
+
+
+QUEUE = "queue"     # the actor of the merge queue's landing step
+
+
+def landed_branch(project, branch) -> list:
+    """The merge queue's step once it proved `branch` of `project` landed (integrator.Pass.merged), while the
+    janitor is on: the worktree checked out on that branch goes now. A registered feature worker there is retired
+    through hr by `queue` unless rules.worker_hold holds it; a worktree Orche does not know is removed as rule C
+    removes it, without the one-day wait. Lines for the queue's log; whatever stays is the daily pass's."""
+    from . import discover, rules
+    if not branch or not enabled_flag().exists():
+        return []
+    reg = registry.load()
+    proj = reg.get("projects", {}).get(project) or {}
+    root = discover.real(proj.get("path"))
+    listed = (discover.git_worktrees(root) or []) if root else []
+    on = [wt for wt in listed if not wt["main"] and wt["branch"] == branch]
+    if not on:
+        return []
+    recs = discover.unit_records(reg)
+    ctx = SimpleNamespace(reg=reg, units=recs, now=units.now(), home=paths.orche_home(), wip={},
+                          terminals=discover.orca_terminals())
+    known, lines = rules.known_worktrees(reg, recs), []
+    for wt in on:
+        rec = next((u for u in recs if u.worktree and u.worktree == wt["path"]), None)
+        if rec is not None:
+            if rec.kind == "feat" and rec.project == project and rec.status in rules.WORKER_STATUSES:
+                lines.append(_retire_at_landing(ctx, rec))
+        elif rules.is_stray(ctx, wt, known):
+            lines.append(_stray_at_landing(ctx, project, proj, root, wt))
+    return lines
+
+
+def _retire_at_landing(ctx, rec) -> str:
+    from .. import hr                      # function level: hr/retire.py imports the janitor's modules
+    from . import rules
+    hold = rules.worker_hold(ctx, rec, rules._live_runs(rec.project))
+    if hold:
+        return f"{rec.session} left to the janitor: {hold}"
+    try:
+        return hr.retire(ctx.reg, roster.Roster(ctx.reg).member(rec.session), yes=True, by=QUEUE)[1]
+    except hr.Refused as exc:
+        return f"{rec.session} left to the janitor: retire refused: {exc.msg}"
+
+
+def _stray_at_landing(ctx, key, proj, root, wt) -> str:
+    from .. import publish
+    from . import rules
+    cand = rules.stray_plan(ctx, key, proj, root, wt, publish.base(root, project=key), wait=False)
+    if cand.action != "remove":
+        return f"{cand.path} left to the janitor: {cand.reason}"
+    try:
+        _remove_stray(ctx, cand, by=QUEUE)
+    except RuntimeError as exc:
+        return f"{cand.path} left to the janitor: git worktree remove refused: {exc}"
+    return f"removed worktree {cand.path} ({cand.ref} landed; the branch stays)"
 
 
 ASK_SUMMARY = ("janitor: {n} large folders ({size}) in quiet worktrees were left alone because recreating them "
@@ -368,7 +446,7 @@ def execute(ctx, cands) -> None:
             elif c.action == "delete":
                 c.result = _delete(ctx, c)
             elif c.action == "remove":
-                c.result = _remove(ctx, c)
+                c.result = _remove_stray(ctx, c) if c.trigger == "landed-stray" else _remove(ctx, c)
             elif c.action == "archive":
                 rec = _recorder(ctx, c, f"archived {len(c.files)} session files of {c.unit}",
                                 lambda m: f"orche janitor restore {m['unit']}")

@@ -8,16 +8,18 @@ than the day's start, janitor.heartbeat): yesterday's spend by role needs a scan
 slow for a heartbeat pass. Per project, once per brief day (`flow/<p>/daily.json` {day, at, since, text,
 summary, sent_at, last_sent}): the facts since the last brief sent (`last_sent`, else the last 24 hours):
 
-- landed: each PR the merge queue merged, with its unit's one-line result (at most LIST_MAX, then "and N
-  more"), and units done without a PR;
-- ended without landing: failed and unverified units since then, and units still blocked;
-- waiting for the owner: the open ask (flow.owner) and each unit whose newest report asks him (a question
-  or an owner step), with how long it waited, oldest first;
+- landed: each PR the merge queue merged, with its unit's one-line result, and units done without a PR;
+- ended without landing: failed and unverified units since then;
+- waiting for the owner: the open ask (flow.owner) and each unit not ended whose newest report carries an
+  owner step, whatever its status, with how long it waited, oldest first; a unit whose newest report is a
+  question or blocked without an owner step waits for Main and is only counted, in one line ("N units wait
+  for Main: orche status --project <p>");
 - held or stalled: units an active usage hold stopped, the heartbeat's repairs on file (reconcile.stalled);
 - yesterday's spend, total and by role (metrics.compute with a per-project classifier, plus the review
   and Codex worker calls of the project's run history), when the transcripts can be read.
 
-A project with none of the first four gets `text: null` (no brief, no wake). Otherwise the facts are
+Each list shows at most LIST_MAX lines, then "and N more: orche status --project <p>". A project with none
+of the first four and no unit waiting for Main gets `text: null` (no brief, no wake). Otherwise the facts are
 written to `flow/<p>/daily/REPORT.md`. The heartbeat (heartbeat, after the janitor step) delivers a
 brief built for the current day, outside quiet hours and not while the project is paused: one urgent
 `info` pointer from `orche` to Main (unit DAILY_UNIT, summary `daily brief: …`, report_path the
@@ -33,7 +35,7 @@ from . import guard, lineage, owner, usage
 STATE, REPORT = "daily.json", "REPORT.md"
 DAILY_UNIT = inbox.DAILY_UNIT
 FIRST = _dt.timedelta(hours=24)      # no brief sent yet: the window is the last 24 hours
-LIST_MAX = 8                         # lines per list, then "and N more"
+LIST_MAX = 8                         # lines per list, then "and N more: orche status --project <p>"
 LINE_MAX = 140                       # characters of one result or ask
 ENDED = ("failed", "unverified")
 
@@ -114,13 +116,15 @@ def _result(b, found) -> str:
     return _one((p or {}).get("summary")) or _one((b.fields or {}).get("GOAL")) or "-"
 
 
-def _listed(lines) -> list:
-    return lines[:LIST_MAX] + ([f"  - and {len(lines) - LIST_MAX} more"] if len(lines) > LIST_MAX else [])
+def _listed(lines, key) -> list:
+    return lines[:LIST_MAX] + ([f"  - and {len(lines) - LIST_MAX} more: orche status --project {key}"]
+                               if len(lines) > LIST_MAX else [])
 
 
 def facts(reg, key, now, since) -> dict:
     """The brief's facts for `key` since `since`: {landed, ended, waiting, held} as lists of lines
-    (`waiting` oldest first)."""
+    (`waiting` oldest first) and `main`, how many units wait for Main (a question or a block without an
+    owner step)."""
     from .. import project, queue, reconcile
     members = {}
     for row in project.lineages(reg, key, now, ttl=None, members=True):
@@ -136,14 +140,14 @@ def facts(reg, key, now, since) -> dict:
         merged.add(unit)
         m = members.get(unit)
         landed.append(f"  - PR #{ln.get('pr')}: {_result(m[0], m[1]) if m else unit or '-'}")
-    ended, waits = [], []
+    ended, waits, for_main = [], [], 0
     for unit, (b, found, status, state) in sorted(members.items()):
         t, p = when(found), (found[1] if found else {})
         label = lineage.label(found, status)
-        if status in lineage.WAITING and (status == "question" or p.get("owner")):
-            waits.append((t or now, unit, f"{unit} asks: {_one(p.get('owner') or p.get('summary'))}"))
-        elif label == "blocked":
-            ended.append(f"  - {unit} blocked: {_result(b, found)}")
+        if p.get("owner") and status not in lineage.TERMINAL:   # an ended unit (by itself or from above) waits no more
+            waits.append((t or now, unit, f"{unit} asks: {_one(p['owner'])}"))
+        elif status in lineage.WAITING:
+            for_main += 1
         elif t is not None and t >= since and label in ENDED:
             ended.append(f"  - {unit} {label}: {_result(b, found)}")
         elif (t is not None and t >= since and label == "done" and unit not in merged
@@ -163,11 +167,11 @@ def facts(reg, key, now, since) -> dict:
         held += [f"  - {u.get('unit')} held by the {label} usage limit until {usage.hhmm(usage.until_of(hold), now)}"
                  for u in hold.get("units") or [] if isinstance(u, dict) and u.get("project") == key]
     held += [f"  - {reconcile.stalled_line(s).strip()}" for s in reconcile.stalled(key)]
-    return {"landed": landed, "ended": ended, "waiting": waiting, "held": held}
+    return {"landed": landed, "ended": ended, "waiting": waiting, "held": held, "main": for_main}
 
 
 def something(f) -> bool:
-    return bool(f and (f["landed"] or f["ended"] or f["waiting"] or f["held"]))
+    return bool(f and (f["landed"] or f["ended"] or f["waiting"] or f["held"] or f.get("main")))
 
 
 def spend(reg, keys, now, root=None) -> dict:
@@ -211,11 +215,14 @@ def render(key, f, now, since, first, spent=None) -> str:
     window = "the last 24 hours" if first else "the last brief"
     out = [f"Daily brief for {key}, {now.strftime('%A %Y-%m-%d %H:%M')}. "
            f"Since {since.astimezone().strftime('%Y-%m-%d %H:%M')} ({window})."]
+    n = f.get("main") or 0
     for title, lines in (("Landed", f["landed"]), ("Ended without landing", f["ended"]),
                          ("Waiting for the owner, oldest first", f["waiting"]),
                          ("Held or stalled", f["held"])):
         if lines:
-            out += [f"{title} ({len(lines)}):", *_listed(lines)]
+            out += [f"{title} ({len(lines)}):", *_listed(lines, key)]
+        if title.startswith("Waiting") and n:
+            out.append(f"{n} unit{' waits' if n == 1 else 's wait'} for Main: orche status --project {key}")
     yesterday = (now.date() - _dt.timedelta(days=1)).isoformat()
     if spent is not None:
         total, rows = spent
@@ -228,7 +235,8 @@ def render(key, f, now, since, first, spent=None) -> str:
 
 def summary(f) -> str:
     return (f"daily brief: {len(f['landed'])} landed, {len(f['ended'])} ended without landing, "
-            f"{len(f['waiting'])} wait for the owner, {len(f['held'])} held or stalled")
+            f"{len(f['waiting'])} wait for the owner, {len(f['held'])} held or stalled"
+            + (f", {f['main']} wait for Main" if f.get("main") else ""))
 
 
 # ---- build (the janitor's pass) and delivery (the heartbeat) --------------------------------------

@@ -2,8 +2,9 @@
 or no 3.11+ the launchers' finder can pick in a login shell), an invalid registry, an unwritable
 ORCHE_HOME, or Orche's hooks off for the next session (`hooks_row`: the install's own final check). Jev
 is optional and fails open, so its row is WARN at worst (not configured, disabled, or a failed last probe).
-The human output ends with "Next steps (optional, any time)": `guide.lines`, which never changes the exit
-code."""
+After the team rows come one row per add-on and each add-on's own rows (lib/orche/addons.py), which pick
+their own level. The human output ends with "Next steps (optional, any time)": `guide.lines`, which never
+changes the exit code."""
 import os
 import re
 import shlex
@@ -11,8 +12,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from .. import (__version__, config, github, headless, jev_setup, ladder, mask, notify, oauth, orca, paths, procs,
-                registry, runs, shell, units, util, vendors)
+from .. import (__version__, addons, config, github, headless, jev_setup, ladder, mask, notify, oauth, orca, paths,
+                procs, registry, runs, shell, units, util, vendors)
 from . import StateUnreadable, load_state, plugin, settings, statusline
 
 TOOLS = ("gcloud", "gh", "vercel", "age", "zstd")
@@ -547,7 +548,7 @@ def checks(ctx) -> list:
             add(*row)
         for row in process_checks(reg):
             add(*row)
-        for row in upgrade_checks(reg) + entire_rows(reg) + team_rows(reg):
+        for row in upgrade_checks(reg) + entire_rows(reg) + team_rows(reg) + addons.doctor_rows(reg, config.load()):
             add(*row)
         for row in scale_checks(reg):
             add(*row)

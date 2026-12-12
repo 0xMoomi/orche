@@ -5,21 +5,22 @@ detail view); card_text() renders the card `orche status <project>` prints and S
 
 lineages(): one row per lineage, newest first (with `members`: its briefs and newest reports). card(): the
 newest MAX_OPEN open lineages, each with its root brief's GOAL (first sentence), its last report (masked)
-and what it waits on; the owner's open ask, the unread reports and the units waiting on the owner; the
+and what it waits on; the owner's open ask, the unread reports and the units waiting on Main or the owner; the
 merge queue; the last MAX_CLOSED closed lineages. blocked() and queue_of() are the status row's too."""
 import datetime as _dt
 import json
 import re
 
 from . import brief, inbox, mask, roster, runs, units
-from .flow import lineage, owner, usage
+from .flow import daily, lineage, owner, usage
 
 MAX_OPEN, MAX_CLOSED, WIDTH = 8, 3, 160
 STATE_ORDER = ("merged", "queued", "running", "held", "returned", "done", "info", "failed", "blocked", "question",
                "stopped", "unverified")
 CARD_LINES, CARD_CHARS = 40, 3000   # the card's budget
 DETAIL_TTL = _dt.timedelta(hours=24)    # lineages(): closed lineages this recent
-WAITING_TTL = _dt.timedelta(hours=24)   # blocked(): a blocked or question pointer this young
+WAITING_TTL = _dt.timedelta(hours=24)   # blocked(): the status row's and the card's age limit (the detail view: none)
+ASK_WIDTH = 120                         # characters of a waiting unit's ask
 _SENTENCE = re.compile(r"^(.+?[.!?。])(?:\s|$)")
 
 
@@ -62,10 +63,12 @@ def _mtime(path):
         return None
 
 
-def blocked(reg, key, now=None) -> list:
-    """Units waiting on the owner: the newest pointer for the unit in `main-<key>`'s inbox (pending or
-    drained, under 24 h old) is blocked or question, and no later pointer or BRIEF.md revision (an
-    AMEND or STOP files a pointer too) has answered it. `[{unit, status, since, minutes}]`."""
+def blocked(reg, key, now=None, ttl=WAITING_TTL) -> list:
+    """Units waiting on Main or the owner: the newest pointer for the unit in `main-<key>`'s inbox (pending or
+    drained, younger than `ttl`; None: any age) is blocked or question, and no later pointer or BRIEF.md
+    revision (an AMEND or STOP files a pointer too) has answered it. `[{unit, status, since, minutes, waits_for,
+    ask}]`: `waits_for` is "owner" when the pointer carries an owner step, else "main"; `ask` the first line of
+    the owner step, else of the summary (masked)."""
     now = now or units.now()
     try:
         folder = inbox.box(f"main-{key}")
@@ -88,14 +91,16 @@ def blocked(reg, key, now=None) -> list:
     out = []
     for unit in sorted(latest):
         t, ptr = latest[unit]
-        if ptr.get("status") not in lineage.WAITING or now - t >= WAITING_TTL:
+        if ptr.get("status") not in lineage.WAITING or (ttl is not None and now - t >= ttl):
             continue
         b = brief.find(reg, unit, project=key)
         answered = _mtime(b.path) if b is not None else None
         if answered is not None and answered > t:
             continue
         out.append({"unit": unit, "status": ptr["status"], "since": t.astimezone().strftime("%H:%M"),
-                    "minutes": int((now - t).total_seconds() // 60)})
+                    "minutes": int((now - t).total_seconds() // 60),
+                    "waits_for": "owner" if ptr.get("owner") else "main",
+                    "ask": _one(ptr.get("owner") or ptr.get("summary"), ASK_WIDTH)})
     return out
 
 
@@ -172,11 +177,11 @@ def last(ms):
 
 
 def waits(ms, project):
-    """What the open lineage waits on: the owner (a blocked or question unit), else its first unfinished
-    unit, else a next step."""
-    for b, _f, s, _state in ms:
-        if s in lineage.WAITING:
-            return f"waits: owner — {b.unit} ({s}); answer in main-{project}"
+    """What the open lineage waits on: the owner (a blocked or question unit whose report carries an owner step),
+    else Main (one without), else its first unfinished unit, else a next step."""
+    waiting = [(b.unit, s, bool(f and f[1].get("owner"))) for b, f, s, _state in ms if s in lineage.WAITING]
+    for unit, s, step in sorted(waiting, key=lambda w: not w[2]):
+        return f"waits: owner: {unit} ({s}); answer in main-{project}" if step else f"waits: main: {unit} ({s})"
     for b, _f, s, state in ms:
         if s == "external-request":
             return f"next: {b.unit} asked for an external request — act on it or ask the owner"
@@ -258,8 +263,16 @@ def unread_lines(row, hints) -> list:
 
 
 def blocked_lines(row) -> list:
-    return [f"  blocked: {u['unit']} ({u['status']}, since {u['since']}, {u['minutes']} min) — waiting on the "
-            f"owner; answer in main-{row['project']}" for u in row["blocked"]]
+    """`  blocked: <unit> (<status>, <age>) waits for the owner: <owner step>; answer in main-<p>`, or `... waits
+    for Main[: <ask>]` for a blocked or question report without an owner step."""
+    out = []
+    for u in row["blocked"]:
+        head = f"  blocked: {u['unit']} ({u['status']}, {daily.age(u['minutes'] * 60)}) "
+        if u.get("waits_for") == "owner":
+            out.append(f"{head}waits for the owner: {u['ask']}; answer in main-{row['project']}")
+        else:
+            out.append(f"{head}waits for Main" + (f": {u['ask']}" if u.get("ask") else ""))
+    return out
 
 
 def states_text(r) -> str:
@@ -276,7 +289,8 @@ def _prs(prs) -> str:
 
 def card_text(d) -> str:
     """The card (project.card), in the owner's order: `[orche] resume <project>`; NEEDS YOU (the `owner:`
-    and `blocked:` lines as the status row prints them); FINISHED (the closed lineages: GOAL, statuses,
+    line and the `blocked:` lines of units that wait for the owner, as the status row prints them); WAITS FOR
+    MAIN (the other `blocked:` lines); FINISHED (the closed lineages: GOAL, statuses,
     PRs, their runs' cost, how many are not confirmed); RUNNING (one line per live run, `feat-x  12m of 30m ·
     turn 14 · Edit ladder.py · $1.20`, then per open lineage its `L` line with the GOAL, its states, its last
     report and what it waits on), or `nothing in flight`; the `unread:` lines;
@@ -285,9 +299,13 @@ def card_text(d) -> str:
     from . import metrics
     p, q = d["project"], d["queue"]
     out = [f"[orche] resume {p}"]
-    needs = owner_lines(d["owner"]) + blocked_lines(d)
+    mine = [u for u in d["blocked"] if u.get("waits_for") == "owner"]
+    needs = owner_lines(d["owner"]) + blocked_lines({**d, "blocked": mine})
     if needs:
-        out += [f"NEEDS YOU ({(1 if d['owner'] else 0) + len(d['blocked'])})"] + needs
+        out += [f"NEEDS YOU ({(1 if d['owner'] else 0) + len(mine)})"] + needs
+    theirs = [u for u in d["blocked"] if u.get("waits_for") != "owner"]
+    if theirs:
+        out += [f"WAITS FOR MAIN ({len(theirs)})"] + blocked_lines({**d, "blocked": theirs})
     if d["closed"]:
         out.append(f"FINISHED ({len(d['closed'])})")
     for c in d["closed"]:

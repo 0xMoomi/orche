@@ -6,8 +6,8 @@ only, so one word from the owner resets them all. STOP always passes. `flow.enab
 G1–G7 off; the owner's pause (G8) stays on.
 
   G1 revisions  a unit's AMENDs (BRIEF.rev<N>.md, N ≥ 2) in W           → its next AMEND        (flow.revisions 3)
-  G2 blocked    the unit's last two reports blocked/question, in W      → its AMEND, a same-GOAL
-                                                                          brief to the same TO  (2)
+  G2 failing    the last two reports of the units of one TO and GOAL    → an AMEND of one of them, a
+                are failed, blocked or question, in W                     brief with that TO and GOAL  (2)
   G3 rate       the project's briefs and AMENDs since max(W, now − 1 h) → every brief and AMEND  (flow.briefs_per_hour 20)
   G4 spend     runs/<p>/history.jsonl cost_usd, finished in W: a unit at its cap → its AMENDs and
                 runs; the project at its cap → every brief, AMEND and run   (flow.max_*_cost_usd 10/30)
@@ -28,8 +28,11 @@ from .. import brief, config, inbox, log, paths, units, util
 from . import lineage
 
 BLOCKED, STREAK = 2, 3
+FAILING = ("failed",) + lineage.WAITING    # G2's reports: a try that did not reach the GOAL (lineage.WAITING stays two)
 STREAK_TTL = _dt.timedelta(minutes=30)
 ASK = "Ask the owner before {what}: close your reply with OWNER: <the decision>. STOP still works."
+FAILING_ASK = ("Ask the owner before re-sending it: tell the owner what failed and what you would try (close your "
+               "reply with OWNER: <the decision>), and send it again once the owner has answered. STOP still works.")
 STREAK_TEXT = "refusal {n} in a row: stop re-sending; tell the user what you tried"
 _REV_FILE = re.compile(r"^BRIEF\.rev(\d+)\.md$")
 
@@ -123,14 +126,14 @@ def _norm(goal):
     return " ".join(str(goal or "").lower().split())
 
 
-def _blocked_twice(b, sender, since):
-    """True when the unit's last two reports (from anyone but orche) to its sender are blocked or
-    question and both were filed inside W."""
-    who = b.sender or sender
+def _reports(b, sender):
+    """[(time, status, unit)] of the unit's reports (from anyone but orche) in its sender's inbox, pending or
+    drained. A filed-again repeat and an older rev's report (`quiet: true`) are left out; a report a lineage
+    batch held (`quiet: "batch"`) counts."""
     try:
-        box = inbox.box(who)
+        box = inbox.box(b.sender or sender)
     except ValueError:
-        return False
+        return []
     found = []
     for path in list(box.glob("*.json")) + list((box / inbox.DRAINED).glob("*.json")):
         if path.name.startswith("."):
@@ -141,13 +144,32 @@ def _blocked_twice(b, sender, since):
             continue
         if not isinstance(ptr, dict) or ptr.get("unit") != b.unit or ptr.get("from") == "orche":
             continue
-        if ptr.get("quiet") or ptr.get("repeat"):      # a filed-again repeat is not a second block
+        if ptr.get("repeat") or ptr.get("quiet") is True:
             continue
         t = inbox.pointer_time(path, ptr)
         if t is not None:
-            found.append((t, ptr.get("status")))
-    last = [s for t, s in sorted(found, key=lambda x: x[0])[-BLOCKED:] if t >= since]
-    return len(last) == BLOCKED and all(s in lineage.WAITING for s in last)
+            found.append((t, ptr.get("status"), b.unit))
+    return found
+
+
+def _goal(reg, proj, to, goal):
+    """The project's units sent to `to` with GOAL `goal` (case and spaces aside)."""
+    goal, out = _norm(goal), []
+    for d in lineage.unit_dirs(reg, proj):
+        b = brief.find(reg, d.name, project=proj)
+        if b is not None and b.rev and b.to == to and _norm(b.fields.get("GOAL")) == goal:
+            out.append(b)
+    return out
+
+
+def _failing(bs, sender, since):
+    """G2: the units behind the last BLOCKED reports of `bs` (one TO and GOAL's units), oldest first, when each
+    is failed, blocked or question and was filed inside W; else None. One run files one report, whatever its
+    own retries (the finish continuation, the escalation)."""
+    last = sorted((r for b in bs for r in _reports(b, sender)), key=lambda r: r[0])[-BLOCKED:]
+    if len(last) == BLOCKED and all(t >= since and s in FAILING for t, s, _u in last):
+        return list(dict.fromkeys(u for _t, _s, u in last))
+    return None
 
 
 def _chain(reg, block, sender, w):
@@ -213,18 +235,16 @@ def check(reg, block, sender, now=None, to=None, runner=False, accepted=0):
                 return Refused(f"{unit} was revised {len(revs)} times since {units.hhmm(w)} without the owner "
                                f"(rev {revs[0]}–{revs[-1]}). " + ASK.format(what="revising it again"),
                                "G1", unit, len(revs))
-            if _blocked_twice(b, sender.session, w):
-                return Refused(f"{unit} reported blocked {BLOCKED} times in a row since {units.hhmm(w)} without "
-                               f"the owner. " + ASK.format(what="re-sending it"), "G2", unit, BLOCKED)
+            hit = _failing(_goal(reg, proj, b.to, b.fields.get("GOAL")), sender.session, w)
+            if hit:
+                return Refused(f"{' and '.join(hit)} failed or blocked {BLOCKED} times in a row since "
+                               f"{units.hhmm(w)} without the owner. " + FAILING_ASK, "G2", unit, BLOCKED)
     else:
-        goal = _norm(block.fields.get("GOAL"))
-        for d in lineage.unit_dirs(reg, proj):
-            b = brief.find(reg, d.name, project=proj)
-            if (b is not None and b.rev and b.to == to and _norm(b.fields.get("GOAL")) == goal
-                    and _blocked_twice(b, sender.session, w)):
-                return Refused(f"{b.unit} reported blocked {BLOCKED} times in a row since {units.hhmm(w)} without "
-                               f"the owner, and this brief sends {to} the same GOAL again. "
-                               + ASK.format(what="re-sending it"), "G2", b.unit, BLOCKED)
+        hit = _failing(_goal(reg, proj, to, block.fields.get("GOAL")), sender.session, w)
+        if hit:
+            return Refused(f"{' and '.join(hit)} failed or blocked {BLOCKED} times in a row since {units.hhmm(w)} "
+                           f"without the owner, and this brief sends {to} the same GOAL again. " + FAILING_ASK,
+                           "G2", hit[-1], BLOCKED)
     hit = _spend(proj, unit if block.kind == "amend" else None, w)
     if hit is not None:
         return Refused(hit[0] + ". " + ASK.format(what="spending more"), "G4", unit or "-", hit[1])

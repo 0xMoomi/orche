@@ -3,7 +3,8 @@
 runs/progress.py), at most CAP_LINES per kind; then the global
 `triage:` and `heartbeat:` lines), `orche status <project>` (its card: what a cleared or restarted Main
 picks the work up from, also shown by SessionStart), `orche status --project <p>` (the detail view: every
-sub-line, then one `L` line per lineage of the last 24 h or still open) and `orche statusline [--cwd PATH]`.
+sub-line, every waiting unit whatever its age among them, then one `L` line per lineage of the last 24 h or still
+open) and `orche statusline [--cwd PATH]`.
 The facts come from lib/orche/project.py.
 
 0.9.0: the project line carries `queue w/t/m` (waiting / testing / merged today, when
@@ -27,7 +28,8 @@ def register(subparsers):
                                              "<project>: its card (open lineages, what waits on whom, the queue)")
     p.add_argument("project", nargs="?", help="project key or alias: its card (default: one line per project)")
     p.add_argument("--project", dest="detail", metavar="PROJECT", default=None,
-                   help="the detail view: every sub-line, then one line per lineage (last 24 h or still open)")
+                   help="the detail view: every sub-line (every waiting unit, any age), then one line per lineage "
+                        "(last 24 h or still open)")
     p.set_defaults(func=cmd_status)
     p = subparsers.add_parser("statusline", help="print and cache the status-line segment for a cwd")
     p.add_argument("--cwd", default=None, help="directory to resolve the project from (default: cwd)")
@@ -46,7 +48,8 @@ def usage_holds(key, now=None) -> list:
     return out
 
 
-def status_row(reg, key, now=None, cfg=None) -> dict:
+def status_row(reg, key, now=None, cfg=None, detail=False) -> dict:
+    """The project's row; `detail` (the `--project` view): `blocked` names every waiting unit, whatever its age."""
     proj = reg["projects"][key]
     c = statusline.counts(reg, key, now)
     cfg = config.load() if cfg is None else cfg
@@ -74,7 +77,8 @@ def status_row(reg, key, now=None, cfg=None) -> dict:
             "divisions": divisions, "models": {n: m for n, m in models.items() if m},
             "active_features": c["active_features"], "new": c["new"],
             "keys": c["keys"], "unverified": c["unverified"], "running": c["running"], "line": line,
-            "undelivered": undelivered, "unread": unread, "blocked": project.blocked(reg, key, now),
+            "undelivered": undelivered, "unread": unread,
+            "blocked": project.blocked(reg, key, now, ttl=None if detail else project.WAITING_TTL),
             "upgrade": registry.upgrade(proj, __version__),
             "looping": looping(reg, key, now), "paused": paused(key, now), "owner": owner.status(key, now),
             "queue": q, "runs": {"live": c["running"], "cap": cap}, "holds": usage_holds(key, now),
@@ -100,7 +104,7 @@ def paused(key, now):
 def overdue_lines(row) -> list:
     """The project's late deliveries and unread reports (≥ inbox.LATE), each with Orche's live repair
     while the heartbeat is fresh, else its command (a closed pane: `orche wake`), then the units
-    waiting on the owner."""
+    waiting on Main or the owner."""
     from . import reconcile
     hints = project.repair_hints(row)
     return (project.owner_lines(row.get("owner"))
@@ -183,7 +187,7 @@ def cmd_status(args):
         print(json.dumps({**d, "text": text}, indent=2, ensure_ascii=False) if args.json else text)
         return EXIT_OK
     cfg = config.load()
-    rows = [status_row(reg, key, cfg=cfg) for key in keys]
+    rows = [status_row(reg, key, cfg=cfg, detail=bool(detail)) for key in keys]
     for row in rows:
         statusline.refresh(reg, row["project"], spent=row["spent_today"])
         row["stalled"] = stalled(reg, row["project"])

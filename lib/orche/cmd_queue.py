@@ -4,7 +4,9 @@
   orche queue add <unit> [--first] [--accept WHY] queue the unit's open PR at its worktree's HEAD
                                                   (a team repository: Main only, on the owner's "push";
                                                   the branch is published first when it has no open PR at HEAD)
-  orche queue add --pr N --project <p>            queue a PR by number
+  orche queue add --pr N --project <p> [--unit U] queue a PR by number (with --unit: the unit it belongs to, so
+                                                  the entry carries its parent, rev and VERIFY and the unit's
+                                                  lineage lands with it)
       [--surface user]                            the change alters what a user sees or does: it lands only
                                                   on the check script's live-ui-verified
       [--safe-because FACT]                       a high-risk or large change: the one fact it is safe because
@@ -38,6 +40,7 @@ def register(subparsers):
                         "a test in the PR must exercise it; default: the unit REPORT.md's `SAFE:` line")
     p.add_argument("--pr", type=int, help="add: the PR number (with --project)")
     p.add_argument("--project", help="add --pr: the project")
+    p.add_argument("--unit", help="add --pr: the unit the PR belongs to (a brief of the same project)")
     p.add_argument("--reason", help="drop/pause: why")
     p.add_argument("--all", action="store_true", help="approve: every waiting entry")
     p.set_defaults(func=run)
@@ -90,6 +93,17 @@ def _pr_checkout(reg, project, pr, head, base):
     return where
 
 
+def _brief(reg, unit):
+    """The unit's newest Brief; refuses a bad id (exit 1) and an unknown unit (exit 2)."""
+    err = brief.unit_id_error(unit)
+    if err:
+        raise queue.Refused(cli.EXIT_USER, err)
+    b = brief.find(reg, unit)
+    if b is None or b.rev == 0:
+        raise queue.Refused(cli.EXIT_NOT_FOUND, f"unknown unit {unit!r}")
+    return b
+
+
 _SAFE = re.compile(r"^\s*[-*]?\s*SAFE:\s*(\S.*?)\s*$", re.MULTILINE)
 
 
@@ -126,8 +140,13 @@ def cmd_add(args, words):
     by = roster.env_session() or "auto"
     if args.pr is not None:
         if words:
-            raise queue.Refused(cli.EXIT_USER, "add --pr N --project <p> takes no unit")
+            raise queue.Refused(cli.EXIT_USER, "add --pr N --project <p> takes no unit word (name it with --unit)")
         project = _project(reg, args.project)
+        unit, writer, b = args.unit, "", None
+        if unit:
+            b = _brief(reg, unit)
+            if b.project != project:
+                raise queue.Refused(cli.EXIT_USER, f"unit {unit} belongs to {b.project}, not {project}")
         me = caller(reg, project)
         if not me:
             raise queue.Refused(cli.EXIT_BLOCKED, "only Build or Main may queue")
@@ -143,17 +162,13 @@ def cmd_add(args, words):
             raise queue.Refused(cli.EXIT_BLOCKED, f"no open PR #{args.pr} against {base}")
         pr, head, branch = int(view["number"]), view["headRefOid"], view.get("headRefName", "")
         where = _pr_checkout(reg, project, pr, head, base)
-        unit, writer, b = None, "", None
     else:
         if len(words) != 1:
             raise queue.Refused(cli.EXIT_USER, "usage: orche queue add <unit> [--first] [--accept WHY]")
+        if args.unit:
+            raise queue.Refused(cli.EXIT_USER, "--unit goes with --pr N (a unit alone is named as the word)")
         unit = words[0]
-        err = brief.unit_id_error(unit)
-        if err:
-            raise queue.Refused(cli.EXIT_USER, err)
-        b = brief.find(reg, unit)
-        if b is None or b.rev == 0:
-            raise queue.Refused(cli.EXIT_NOT_FOUND, f"unknown unit {unit!r}")
+        b = _brief(reg, unit)
         project = b.project
         target = roster.Roster(reg).member(b.to)
         me = caller(reg, project, target=target)

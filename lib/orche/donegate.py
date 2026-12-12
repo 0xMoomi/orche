@@ -95,9 +95,11 @@ def _stop_proof(c, m, cwd, transcript_path, deadline) -> Proof:
     if c is None or c.word not in DONE_WORDS or not gated(m):
         return Proof(None, None)
     root = member_root(m, cwd)
-    left = (deadline - time.monotonic()) if deadline is not None else 2
-    head = shell.git_head(root, timeout=min(2, max(left, 0.2)))
-    row = ledger.row_for_sha(m.project, head) if head else None
+
+    def left():
+        return min(2, max((deadline - time.monotonic()) if deadline is not None else 2, 0.2))
+    head = shell.git_head(root, timeout=left())
+    row = ledger.row_for_head(m.project, root, head, timeout=left()) if head else None
     missing = _ledger_gaps(m.project, head, row, _MINIMUM[c.word], root)
     if not missing and c.word == "release-ready" and row.get("verifier") == m.session:
         missing.append(f"independent verifier for HEAD {head[:12]} (LEDGER row verifier is "
@@ -142,7 +144,7 @@ def for_report(member, cwd, status) -> Proof:
     gated member is missing a row >= type-check-only unless the ledger has one."""
     root = member_root(member, cwd)
     head = shell.git_head(root)
-    row = ledger.row_for_sha(member.project, head) if (member is not None and head) else None
+    row = ledger.row_for_head(member.project, root, head) if (member is not None and head) else None
     if status != "done" or not gated(member):
         return Proof(head, row)
     return Proof(head, row, tuple(_ledger_gaps(member.project, head, row, _MINIMUM["done"], root)))
@@ -157,12 +159,25 @@ def _commit_gap(worktree, head_before, head):
     return None if res.ok else f"history rewritten ({head_before[:7]} is not an ancestor of HEAD)"
 
 
+def _worktrees(worktree) -> set:
+    """The realpaths `git worktree list --porcelain` names in `worktree` (a head's `.wt-<topic>` nested in it)."""
+    res = shell.git(worktree, "worktree", "list", "--porcelain", timeout=30)
+    return {os.path.realpath(ln[len("worktree "):]) for ln in res.out.splitlines()
+            if ln.startswith("worktree ")} if res.ok else set()
+
+
 def _tree_gap(worktree, session):
+    """Uncommitted work: a porcelain line other than Orche's own untracked files and an untracked worktree of
+    the same repository nested in this one."""
     res = shell.git(worktree, "status", "--porcelain", "--untracked-files=all", timeout=30)
     if not res.ok:
         return "uncommitted changes"
     foreign = [ln for ln in res.out.splitlines()
                if ln.strip() and not (ln.startswith("??") and units.orche_owned(units.porcelain_path(ln), session))]
+    if any(ln.startswith("??") for ln in foreign):
+        nested = _worktrees(worktree)
+        foreign = [ln for ln in foreign if not (ln.startswith("??") and os.path.realpath(
+            Path(worktree) / units.porcelain_path(ln)) in nested)]
     return "uncommitted changes" if foreign else None
 
 
@@ -177,16 +192,16 @@ def _row_gap(word, head, row, session):
 
 
 def _queue_gaps(worktree, head, base_ref, tier, cfg):
-    """K3: what the merge queue would refuse, checked before done: a commit that changes code and carries
-    [skip ci], then a deep change (review.deep) with no test in the branch (review.proves). None without a base."""
+    """K3: what the merge queue would refuse, checked before done: a head commit carrying [skip ci] on a change
+    that touches code, then a deep change (review.deep) with no test in the branch (review.proves). None without
+    a base."""
     if not base_ref or not head:
         return None
     from . import queue
     from .queue import facts, repo
     from .review import deep, proves
-    skip = facts.skip_ci_commits(worktree, base_ref, head, queue.DOCS_PATHS)
-    if skip:
-        return f"a commit that changes code carries [skip ci] ({skip[0]}): add a commit without it"
+    if facts.skip_ci(worktree, base_ref, head, queue.DOCS_PATHS) == "code":
+        return facts.SKIP_CI_CODE.format(h7=head[:7])
     changed = repo.changed(worktree, base_ref, head)
     why = deep(cfg, changed, tier) if cfg is not None else ""
     if why and not proves(changed):
@@ -197,13 +212,17 @@ def _queue_gaps(worktree, head, base_ref, tier, cfg):
 def after_run(member, word, worktree, head_before, head, base_ref=None, tier="standard", cfg=None) -> Proof:
     """The runner (R-DISPATCH-9): a done or release-ready claim from a gated target needs, in this
     order, a new commit, the pre-run HEAD as its ancestor, a clean tree (Orche's own untracked files
-    aside), what the queue checks (K3, with `base_ref`, the branch's base: no code commit carrying [skip ci],
+    aside), what the queue checks (K3, with `base_ref`, the branch's base: no [skip ci] head on a code change,
     and a test in the branch for a deep change of `tier` by `cfg`'s review.deep_lines) and the ledger row;
-    `missing` holds the first gap only."""
+    a division member (Build, never a feature) whose HEAD is still the pre-run HEAD (a read, feasibility,
+    install or coordination brief: R5) needs the clean tree only. `missing` holds the first gap only."""
     # Keyed by the target identity's project (Roster), not the brief's job.project: the row is the target's.
-    row = ledger.row_for_sha(member.project, head) if (member is not None and head) else None
+    row = ledger.row_for_head(member.project, worktree, head) if (member is not None and head) else None
     if word not in DONE_WORDS or not gated(member):
         return Proof(head, row)
-    why = (_commit_gap(worktree, head_before, head) or _tree_gap(worktree, member.session)
-           or _queue_gaps(worktree, head, base_ref, tier, cfg) or _row_gap(word, head, row, member.session))
+    if member.kind == "div" and head and head == head_before:
+        why = _tree_gap(worktree, member.session)
+    else:
+        why = (_commit_gap(worktree, head_before, head) or _tree_gap(worktree, member.session)
+               or _queue_gaps(worktree, head, base_ref, tier, cfg) or _row_gap(word, head, row, member.session))
     return Proof(head, row, (why,) if why else ())

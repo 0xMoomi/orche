@@ -3,7 +3,8 @@
 Triggers (only these archive, trash, delete, retire or remove): registry `retired`; unprocessed
 `docs/GRAVEYARD.md` rows with a `path:`/`session:` pointer; a registry worktree Orca no longer lists
 (retired only with `--apply-removed`); `orche discard` (which writes a GRAVEYARD row); a finished worker
-(landed and quiet `idle_days`: retired; retired with its worktree still on disk: the worktree removed).
+(landed, nothing live or uncommitted in it: retired; retired with its worktree still on disk: the worktree
+removed); a worktree Orche does not know whose HEAD landed, clean and quiet a day (`git worktree remove`).
 Age only for regenerable artifacts: git-ignored dependencies and build output (`cache_names`) of any
 unit but an onboarding one, quiet `idle_days` (deleted outright; `node_modules` only beside a lockfile),
 Orca Codex `.tmp`, ownerless scratch. Other large git-ignored folders of a quiet unit are asked
@@ -25,7 +26,7 @@ RECENT_WRITE_S = 3600
 PROTECTED_STEMS = {"LEDGER", "GRAVEYARD", "DECISIONS", "STATUS", "HANDOFF", "CHARTER"}
 PROTECTED_DIRS = {"memory", "cards", "agent-memory"}
 UNTOUCHABLE = ("active", "paused", "onboarding")
-WORKER_STATUSES = ("active", "paused", "dormant")   # a landed, quiet worker in one of these is retired
+WORKER_STATUSES = ("active", "paused", "dormant")   # a landed worker in one of these is retired
 # Record files Orche itself appends to; their edits are not someone's work in progress.
 RECORD_FILES = {"docs/GRAVEYARD.md", "docs/LEDGER.tsv"}
 RECORD_NAMES_UNDER_ORCHE = {"DECISIONS.tsv", "STATUS.md", "HANDOFF.md"}
@@ -97,13 +98,13 @@ def _session_live(ctx, name):
     return None
 
 
-def _live(ctx, path):
-    """Reason when a live Orca terminal works in (or above/below) `path`, else None."""
+def _live(ctx, path, *, inside=False):
+    """Reason when a live Orca terminal works in (or, unless `inside`, above) `path`, else None."""
     if ctx.terminals is None:
         return "orca-unavailable"
     for t in ctx.terminals:
         wp = t.get("worktreePath")
-        if wp and (units.is_within(path, wp) or units.is_within(wp, path)):
+        if wp and (units.is_within(wp, path) or (not inside and units.is_within(path, wp))):
             return f"live terminal {orca.normalize_title(t.get('title')) or t.get('handle', '?')}"
     return None
 
@@ -212,6 +213,7 @@ def plan(ctx) -> list:
     _purge(ctx, out)
     _removed(ctx, out)
     _finished(ctx, out)
+    _strays(ctx, out)
     for u in ctx.units:
         if u.session in ctx.retired:
             trigger = "retired" if u.status == "retired" else "orca-removed"
@@ -498,8 +500,7 @@ def _costly(ctx, out):
 
 def _finished(ctx, out):
     """Finished workers (feature units only): a retired one whose worktree is still on disk has it removed;
-    an active/paused/dormant one whose work landed and that is quiet `idle_days` is retired."""
-    days = float(ctx.st["idle_days"])
+    an active/paused/dormant one whose work landed is retired as soon as nothing holds it (worker_hold)."""
     live_runs = {}
     for u in ctx.units:
         if u.kind != "feat" or not u.worktree or not os.path.isdir(u.worktree):
@@ -507,22 +508,25 @@ def _finished(ctx, out):
         if u.status == "retired":
             _leftover(ctx, out, u)
             continue
-        if u.status not in WORKER_STATUSES:
-            continue
-        idle = idle_days(units.last_active(u.entry), ctx.now)
-        if idle is None or idle <= days or _main_checkout(ctx, u) or not _landed(ctx, u):
+        if u.status not in WORKER_STATUSES or _main_checkout(ctx, u) or not _landed(ctx, u):
             continue
         if u.project not in live_runs:
             live_runs[u.project] = _live_runs(u.project)
-        reason = (_session_live(ctx, u.session) or _live(ctx, u.worktree)
-                  or ("live orche run" if u.session in live_runs[u.project] else None)
-                  or _uncommitted(u))
+        reason = worker_hold(ctx, u, live_runs[u.project])
         base = dict(kind="unit", unit=u.session, project=u.project)
         if reason:
-            out.append(Candidate("landed", "skip", u.session, f"work landed, quiet {idle:.0f}d; {reason}", **base))
+            out.append(Candidate("landed", "skip", u.session, f"work landed; {reason}", **base))
             continue
-        out.append(Candidate("landed", "retire", u.session, f"work landed, quiet {idle:.0f}d", **base))
+        out.append(Candidate("landed", "retire", u.session, "work landed", **base))
         ctx.leaving.add(u.session)
+
+
+def worker_hold(ctx, u, live_runs):
+    """Why a landed worker `u` is not retired yet, or None: a pane titled with its session or a live terminal in
+    its worktree, a live `orche run` (`live_runs`: the project's sessions with one), uncommitted work. Rule B
+    and the merge queue's landing step (janitor.landed_branch) ask the same."""
+    return (_session_live(ctx, u.session) or _live(ctx, u.worktree)
+            or ("live orche run" if u.session in live_runs else None) or _uncommitted(u))
 
 
 def _leftover(ctx, out, u):
@@ -570,6 +574,77 @@ def _live_runs(project) -> set:
     """Sessions with a live `orche run` (the source of `orche depts`' running column)."""
     from .. import runs
     return {lock.get("to") for lock in runs.live(project) if lock.get("to")}
+
+
+def known_worktrees(reg, recs) -> set:
+    """Resolved paths of the checkouts Orche knows: every registered main checkout and unit worktree (any status)."""
+    found = {discover.real(p.get("path", "")) for p in reg.get("projects", {}).values()} | {u.worktree for u in recs}
+    return {p for p in found if p}
+
+
+def is_stray(ctx, wt, known) -> bool:
+    """A listed worktree (discover.git_worktrees) Orche does not know: not the main working tree, not bare, not a
+    registered checkout (`known`), not under ORCHE_HOME (the merge queue's own clone)."""
+    return not (wt["main"] or wt["bare"] or wt["path"] in known or units.is_within(wt["path"], ctx.home))
+
+
+def _strays(ctx, out):
+    """Rule C: every worktree git lists for a registered project's main checkout that Orche does not know."""
+    from .. import publish
+    known = known_worktrees(ctx.reg, ctx.units)
+    for key, proj in ctx.reg.get("projects", {}).items():
+        root = discover.real(proj.get("path", ""))
+        if not root or not os.path.isdir(root):
+            continue
+        listed = discover.git_worktrees(root)
+        if listed is None:
+            log.log("janitor", f"git worktree list failed in {key}'s main checkout; its strays not checked")
+            continue
+        found = [wt for wt in listed if is_stray(ctx, wt, known)]
+        base = publish.base(root, project=key) if found else None
+        out.extend(stray_plan(ctx, key, proj, root, wt, base) for wt in found)
+
+
+def stray_plan(ctx, key, proj, root, wt, base, *, wait=True):
+    """One worktree Orche does not know (`wt` of the main checkout `root`): `remove` (trigger `landed-stray`) when
+    its HEAD landed (its branch as hr.landed accepts it, or a detached commit in origin/<base>), `git status`
+    shows nothing but untracked `node_modules` symlinks, no `.env*` lies in it, nothing in it was written during
+    the last day (`wait`; the merge queue's landing step skips that) and no live terminal is in it; else a
+    `skip` naming why. A directory already gone needs only the landing: git drops its record."""
+    from .. import hr                      # function level: hr/retire.py imports the janitor's modules
+    path, ref = wt["path"], wt["branch"] or wt["head"]
+    keys = dict(kind="worktree", path=path, root=root, project=key, ref=ref)
+    gone, links, size, reason = not os.path.lexists(path), [], 0, None
+    if wt["locked"]:
+        reason = "locked"
+    elif base and wt["branch"] == base:
+        reason = "on the base branch"
+    elif not ref or not hr.landed(root, ref, proj, key, fetch=False):
+        reason = "not landed"
+    elif not gone:
+        lines = discover.git_porcelain(path)
+        links = [os.path.join(path, units.porcelain_path(ln)) for ln in lines or [] if _node_link(path, ln)]
+        if lines is None:
+            reason = "git-unknown"
+        elif len(links) < len(lines):
+            reason = "uncommitted changes"
+        elif contains_env(path):
+            reason = "holds .env files"
+        else:
+            size, newest = discover.tree_stats(path)
+            age = max(0.0, ctx.now.timestamp() - newest)
+            reason = f"written {int(age // 3600)} h ago" if wait and age < DAY else None
+    reason = reason or _live(ctx, path, inside=True)
+    if reason:
+        return Candidate("landed-stray", "skip", path, reason, **keys)
+    why = "work landed; " + ("directory already gone" if gone else "not an Orche unit's worktree")
+    return Candidate("landed-stray", "remove", path, why, size, files=links, **keys)
+
+
+def _node_link(path, line) -> bool:
+    """An untracked `node_modules` symlink (`?? <dir>/node_modules`), the one thing a landed stray may hold."""
+    rel = units.porcelain_path(line)
+    return line.startswith("??") and Path(rel).name == "node_modules" and os.path.islink(os.path.join(path, rel))
 
 
 def _aged_children(ctx, directory, trigger, keep=lambda p: True):

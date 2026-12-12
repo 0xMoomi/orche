@@ -59,6 +59,34 @@ scripts/release.py   the release helper (see Releasing below)
 4. Only `lib/orche/hr/` writes the registry; every other module reads it (`lib/orche/registry.py`,
    `lib/orche/roster.py`). Mask anything that may leave the machine with `lib/orche/mask.py`.
 
+## Writing an add-on
+
+An add-on extends Orche without changing this repository: a Python package in `~/.claude/orche/addons/<name>/`
+(`ORCHE_HOME/addons`), its name lower-case letters, digits and `_`. Define only the hooks you need (docs/spec.md
+§13.1 lists them), standard library only. Keep the import cheap and put slow work in `tick`; keep state under
+`addons.state_dir(<name>)`, never in the add-on's folder; reach a project's Main with `addons.note(...)`. A broken
+add-on is logged to `logs/hooks.log` and skipped, never fatal: `orche addons` and `orche doctor` show what
+loaded, and `ORCHE_ADDONS=0` rules every add-on out. Make the folder a git clone and `orche update` pulls it.
+
+```python
+# ~/.claude/orche/addons/hello/__init__.py
+VERSION = "0.1.0"
+
+
+def commands(subparsers):
+    p = subparsers.add_parser("hello", help="say hello")
+    p.set_defaults(func=lambda args: print("hello") or 0)
+
+
+def brief_text(project, to):
+    return f"Greet the owner of {project} in your report, {to}."
+
+
+def tick(reg, cfg):
+    from orche import addons
+    (addons.state_dir("hello") / "last-tick").touch()
+```
+
 ## Hooks
 
 - Each hook finishes within the **1.8 s budget** (`ORCHE_HOOK_BUDGET_S`); hooks share one

@@ -195,12 +195,14 @@ def _pre_tool_use(root) -> list:
 
 
 def gates(team=None) -> str:
-    """The `--settings` value of a project call: compact `{"hooks": {"PreToolUse": [...]}}`, the
-    PreToolUse list of hooks/hooks.json as it is, `${CLAUDE_PLUGIN_ROOT}` in each command replaced
-    by the plugin root, then (`team`: the installed team plugin's folder) the team plugin's own
-    PreToolUse entries, resolved against its folder. Read on every call, no cache. Headless calls load
-    no user settings, so without this a worker runs no gate; only PreToolUse is passed,
-    never a lifecycle hook. An unreadable Orche hooks.json or a missing PreToolUse list raises (OSError,
+    """The `--settings` value of a project call: compact `{"hooks": {"PreToolUse": [...]}, "attribution":
+    {"commit": "", "pr": ""}}`, the PreToolUse list of hooks/hooks.json as it is, `${CLAUDE_PLUGIN_ROOT}` in
+    each command replaced by the plugin root, then (`team`: the installed team plugin's folder) the team
+    plugin's own PreToolUse entries, resolved against its folder. Read on every call, no cache. Headless
+    calls load no user settings, so without this a worker runs no gate and Claude Code's default commit and
+    pull request attribution would apply; of the hooks only PreToolUse is passed, never a lifecycle hook,
+    and both attribution texts are empty (a worker never adds an AI attribution line). An unreadable Orche
+    hooks.json or a missing PreToolUse list raises (OSError,
     ValueError, KeyError): a project worker without its gates must not start. An unreadable team
     hooks.json leaves Orche's gates alone."""
     entries = _pre_tool_use(paths.PLUGIN_ROOT)
@@ -209,7 +211,8 @@ def gates(team=None) -> str:
             entries += _pre_tool_use(team)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             log.log("hooks", f"headless: the team plugin's gates at {team} are unreadable; Orche's gates alone")
-    return json.dumps({"hooks": {"PreToolUse": entries}}, separators=(",", ":"))
+    return json.dumps({"hooks": {"PreToolUse": entries}, "attribution": {"commit": "", "pr": ""}},
+                      separators=(",", ":"))
 
 
 def argv(call: Call, cfg: dict) -> list:

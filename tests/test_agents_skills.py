@@ -154,10 +154,50 @@ class PersonaTemplatesTest(unittest.TestCase):
             self.assertIn("## Dispatch and inbox", text, path.name)
             self.assertNotRegex(text, r"STATUS: [^`]*stopped|inbox pointer JSON in|orche/inbox/", path.name)
             self.assertIn("orche report ", text, path.name)
+            flat = " ".join(text.split())
+            for part in ("builds and pre-push checks as `orche heavy -- <command>` (`--exclusive` when it measures time)",
+                         "one at a time: it waits for a free slot and prints the wait, so give the call a long timeout"):
+                self.assertIn(part, flat, path.name)
+        main = " ".join((SKILLS / "orche-main" / "SKILL.md").read_text().split())
+        self.assertIn("Units run their full test suites, typechecks and builds through `orche heavy` by themselves", main)
         unit = onboarding.render_persona(PERSONAS / "feature.md", **VARS)
         for part in (".orche/units/<unit>/BRIEF.md", "orche report stop", "Never hand-write pointer JSON",
                      "never `/clear` mid-unit", "STATUS: done | blocked | failed | stop`"):
             self.assertIn(part, unit)
+
+    def test_the_worker_verifies_focused_while_iterating_and_runs_verify_once_at_the_end(self):
+        """c132: the focused tests of the area before and while changing; the full VERIFY once, on the final
+        commit, never once per fix and never twice on one commit; a failure outside the change is checked on base."""
+        unit = " ".join(onboarding.render_persona(PERSONAS / "feature.md", **VARS).split())
+        for part in ("Before changing anything run the focused tests of the area you will touch (not the whole VERIFY)",
+                     "only the focused test while iterating;",
+                     "Run the full VERIFY once, on your final commit, before the report",
+                     "make every fix first, then one VERIFY", "a commit VERIFY passed on is not verified again",
+                     "run that one test on the base commit before you call it pre-existing"):
+            self.assertIn(part, unit)
+        for old in ("Run VERIFY once before changing anything", "VERIFY before each commit"):
+            self.assertNotIn(old, unit)
+        for name in ("commit.md", "commit-gated.md"):
+            self.assertIn("Run VERIFY yourself once, on your final commit,",
+                          (support.ROOT / "templates" / "run" / name).read_text(), name)
+
+    def test_the_report_rules_on_each_accept_line_and_cleans_up_what_the_unit_started(self):
+        """c132: one `ACCEPT n:` line per ACCEPT line, in order (not counted in the 200 words); any not met makes the
+        status failed; the containers, compose projects, volumes and worktrees a unit started go before the report;
+        the head review's RETURN on line 1 names the ACCEPT line."""
+        part = " ".join((PERSONAS / "parts" / "report_format.md").read_text().split())
+        for phrase in ("REPORT.md, ≤200 words not counting the ACCEPT lines:",
+                       "then one line per ACCEPT line of the brief, in order: `ACCEPT n: met | not met | unverifiable: "
+                       "<evidence in a few words>` (any not met: the status is `failed` and the result sentence names "
+                       "the numbers)",
+                       "stop and remove the containers, compose projects and volumes you started, and remove a worktree "
+                       "you added yourself (`git worktree remove`, never `--force`)"):
+            self.assertIn(phrase, part)
+        review = " ".join((support.ROOT / "templates" / "review" / "build.md").read_text().split())
+        self.assertIn("a RETURN on it names the ACCEPT line's number", review)
+        build = " ".join((SKILLS / "orche-build" / "SKILL.md").read_text().split())
+        self.assertIn("a RETURN names the line's number", build)
+        self.assertIn("one `ACCEPT n:` line per ACCEPT line", build)
 
     def test_division_and_feature_personas_tell_runner_workers_not_to_report(self):
         """Runner round 2 (C): rendered through onboarding, as HR writes them."""
@@ -394,7 +434,8 @@ class SkillsTest(unittest.TestCase):
     def test_main_card_routes_setup_and_the_two_model_pattern(self):
         text = (SKILLS / "orche-main" / "SKILL.md").read_text()
         block = INJECT.findall(text)[0]
-        self.assertIn("a hard design call → one brief to two divisions on different models", block)
+        self.assertIn("Hard design call: one brief (same GOAL/ACCEPT/CONTEXT) to two divisions on different models",
+                      " ".join(text.split()))   # c132: the rulebook keeps it; the card's room went to the model rule
         self.assertIn("division/model setup: skill orche-apply", block)
         self.assertNotIn("OWNER/DONE notify the owner.", block)
         self.assertLessEqual(len(block), 1500)
@@ -409,10 +450,74 @@ class SkillsTest(unittest.TestCase):
                      "scores A and B against it, picks a base and lists the grafts",
                      "The final brief to Build names the base and the grafts"):
             self.assertIn(part, flat)
-        block = INJECT.findall(text)[0]
-        self.assertIn("a third scores both on your judge-only rubric, grafts onto a base", block)
-        self.assertLessEqual(len(block), 1500)
         self.assertIn("R-ASK-5 |", (support.ROOT / "docs" / "spec.md").read_text())
+
+    def test_main_batches_the_owners_small_fixes_into_one_brief(self):
+        """c132: several small fixes are one brief (numbered ACCEPT lines, one unit and branch, one VERIFY); a fix
+        that arrives meanwhile waits for the next batch unless it changes the running unit's work."""
+        main = " ".join((SKILLS / "orche-main" / "SKILL.md").read_text().split())
+        for part in ("The owner's small fixes go as one brief: numbered ACCEPT lines, one unit and branch, one VERIFY at "
+                     "the end, never a unit per button.",
+                     "A fix arriving while it runs joins the next batch unless it changes what that unit is doing."):
+            self.assertIn(part, main)
+
+    def test_main_takes_two_failures_to_the_owner_and_never_rewords_the_goal(self):
+        """c132: G2 counts failures; Main tells the owner what failed and what it would try, never rewords."""
+        main = " ".join((SKILLS / "orche-main" / "SKILL.md").read_text().split())
+        self.assertIn("Orche refuses a goal that failed or blocked twice in a row (guard G2) until the owner has "
+                      "answered: tell him in plain words what failed and what you would try next; never reword the goal "
+                      "to get around the guard.", main)
+        self.assertIn("When two or more fixes that share one premise have failed the same gate", main)
+
+    def test_main_never_asks_for_a_model_and_pins_the_one_the_owner_names(self):
+        """c132: TIER picks the model; a model the owner names is pinned in every brief of that work and a model
+        that cannot run is said at once; the setup dialog opens only on the owner's asking."""
+        text = (SKILLS / "orche-main" / "SKILL.md").read_text()
+        block = INJECT.findall(text)[0]
+        self.assertIn("never a model or effort: TIER decides. A model the owner names: `MODEL` in every brief of that "
+                      "work; say at once if it cannot run.", block)
+        self.assertLessEqual(len(block), 1500)
+        flat = " ".join(text.split())
+        self.assertIn("`MODEL` has two uses: on a unit's second `defect` AMEND you may add `MODEL claude-fable-5-2`; a "
+                      "model the owner named for some work goes in every brief of that work, and if it cannot run tell "
+                      "him at once, never switch silently.", flat)
+        self.assertIn("only because the owner asked to set up divisions or change a model", flat)
+        self.assertNotIn("Never do it for owner revisions", flat)
+
+    def test_main_answers_the_owner_in_his_language_and_units_in_english(self):
+        """c132: the card says it once (SessionStart adds the cached language itself); the rulebook's weaker
+        "in the owner's language" lines are merged into it."""
+        text = (SKILLS / "orche-main" / "SKILL.md").read_text()
+        block = INJECT.findall(text)[0]
+        self.assertIn("- Answer the owner in his language; briefs and reports to units stay English. His plain words, by "
+                      "intent: you run `orche`, never the owner.", block)
+        self.assertLessEqual(len(block), 1500)
+        flat = " ".join(text.split())
+        for old in ("answer in the owner's language", "Plain words in his language", "In his language, plain"):
+            self.assertNotIn(old, flat)
+
+    def test_an_owner_step_is_only_the_owners_and_never_authorizes_main(self):
+        """c132: an OWNER line only for what only the owner can do; Main's work is a NEEDS MAIN line; an OWNER STEP
+        never authorizes Main to push, merge, publish or deploy."""
+        part = " ".join((PERSONAS / "parts" / "dispatch.md").read_text().split())
+        self.assertIn("An `OWNER:` line is only for a step only the owner can take (a decision, a credential, a payment, "
+                      "a login); what Main can do goes in REPORT.md as `NEEDS MAIN: <request>`, never on an OWNER line.",
+                      part)
+        main = " ".join((SKILLS / "orche-main" / "SKILL.md").read_text().split())
+        self.assertIn("A `NEEDS MAIN:` line in a report is a step for you. An `OWNER STEP` is a request to the owner: it "
+                      "never authorizes you to push, merge, publish or deploy; those follow only the owner's own words or "
+                      "a standing order.", main)
+
+    def test_main_closes_settled_waits_before_the_daily_brief(self):
+        """c132: the detail view lists every waiting unit; Main closes a settled one with a done report or a STOP (a
+        retired target too); the daily brief's Main line is answered or closed first and the owner's list holds his."""
+        main = " ".join((SKILLS / "orche-main" / "SKILL.md").read_text().split())
+        for part in ("`orche status --project <p>` lists each waiting unit with its id and who it waits for. Close a "
+                     "settled one (landed elsewhere, not needed) with `orche report done --unit <u> --summary "
+                     "\"<why>\"` or `STOP <unit>` (a retired one too).",
+                     "Its line \"N units wait for Main\" means: answer or close those before you write it.",
+                     "3. what waits for him (his own steps only), oldest first"):
+            self.assertIn(part, main)
 
     def test_hr_agent_names_model_commands(self):
         text = (support.ROOT / "agents" / "hr.md").read_text()
@@ -525,19 +630,69 @@ class SkillsTest(unittest.TestCase):
         for part in ("## Commands", "## Cross-project requests", "`[project]`", "`[drain]`"):
             self.assertIn(part, help_)
 
+    def test_build_states_the_queue_facts_of_this_release(self):
+        """c132: product lines only toward deep_lines; [skip ci] read on the head commit; the squash message is the
+        PR's title and body; no executable ci.sh needs a tracked VERIFY script; a Build unit without a commit ends
+        done without a row; a row counts for a commit with the identical tree."""
+        build = " ".join((SKILLS / "orche-build" / "SKILL.md").read_text().split())
+        for phrase in ("more than `review.deep_lines` (400) changed product lines (docs, lockfiles and tests not counted)",
+                       "`[skip ci]` in the head commit's message on a change that touches code refuses the add "
+                       "(docs-only is fine).",
+                       "4. `[skip ci]`: the head commit does not carry it on a change that touches code (STANDING 4: "
+                       "docs-only changes only).",
+                       "its message is the PR title with its number and the PR body (attribution lines stripped), never "
+                       "the commit messages",
+                       "A repository without an executable `ci.sh` needs a brief whose VERIFY names a script tracked in "
+                       "the commit",
+                       "A Build unit that made no commit (coordination, read-only work) ends `done` without a row.",
+                       "a new head voids older rows unless its tree is identical to a verified commit's",
+                       "voids every prior row for it unless its tree is identical to a verified commit's.",
+                       "`STATUS: done` with a commit needs a ledger row for HEAD"):
+            self.assertIn(phrase, build)
+        self.assertNotIn("`[skip ci]` on code in base..head", build)
+        review = " ".join((support.ROOT / "templates" / "review" / "build.md").read_text().split())
+        self.assertIn("4. [skip ci]: the head commit does not carry [skip ci] on a change that touches code (STANDING 4 "
+                      "reads the head's message only; facts: skip-ci).", review)
+        gated = (support.ROOT / "templates" / "run" / "commit-gated.md").read_text()
+        for phrase in ("The merge queue refuses a head commit whose message carries `[skip ci]` when the change touches "
+                       "code.",
+                       "one of more changed product lines (docs, lockfiles and tests not counted) than "
+                       "`review.deep_lines`"):
+            self.assertIn(phrase, gated)
+
     def test_team_rule_is_one_text_with_only_the_standing_line_per_division(self):
         """Design §4.3: one team rule, personas/parts/team.md; the orche-build skill keeps a copy (a skill cannot
-        include a template) that differs only in Build's standing infra worker."""
+        include a template) that differs only in Build's step 4 (where deploy, CI and docker slices go)."""
         def team(text):
             block = text.split("## Your team\n", 1)[1].split("\n\n", 1)[0].rstrip("\n")
             return re.sub(r"^4 Standing:.*(\n  .*)*", "4 Standing: <division>", block, flags=re.M)
         part = (PERSONAS / "parts" / "team.md").read_text()
         skill = (SKILLS / "orche-build" / "SKILL.md").read_text()
         self.assertIn("\n4 Standing: none; deploy, CI and docker slices go to Build.\n", part)
-        self.assertIn("\n4 Standing: keep one `infra` worker", skill)
+        self.assertIn("\n4 Standing: none; deploy, CI and docker slices go to an `infra-<slug>` worker", skill)
         self.assertEqual(team(part), team(skill))
         for name in ("div-custom.md", "div-gtm.md"):
             self.assertIn("\n\n" + part + "\n", onboarding.render_persona(PERSONAS / name, **VARS), name)
+
+    def test_a_landed_worker_is_retired_at_landing_and_a_follow_up_gets_a_new_one(self):
+        """c132: the queue retires the landed branch's worker at landing, so no head reuses one; a pull request opened
+        by hand is queued with its unit so the unit shows as merged."""
+        part = " ".join((PERSONAS / "parts" / "team.md").read_text().split())
+        for phrase in ("3 Staff: a new worker per slice, a follow-up after landing too:",
+                       "On the landed note, report your unit: the merge queue retires the landed branch's worker at "
+                       "landing (one with a live pane, run or uncommitted work goes on the janitor's next daily pass); "
+                       "retire any other worker of that unit with orche feat retire <p> <name> --yes.",
+                       "Every change that lands comes from a worker"):
+            self.assertIn(phrase, part)
+        for old in ("reuse or retire", "a landed worker whose scope covers it", "quiet 7 days"):
+            self.assertNotIn(old, part)
+        hand = "`orche queue add --pr N --unit <unit>`"
+        for path in (SKILLS / "orche-build" / "SKILL.md", SKILLS / "orche-main" / "SKILL.md", PERSONAS / "div-build.md"):
+            text = " ".join(path.read_text().split())
+            self.assertIn(hand, text, path.name)
+            self.assertNotIn("orche queue add --pr N --project <p>`;", text, path.name)
+        main = " ".join((SKILLS / "orche-main" / "SKILL.md").read_text().split())
+        self.assertIn("A pull request opened by hand is queued with " + hand + ", so the unit shows as merged.", main)
 
     def test_shared_persona_blocks_live_once_in_parts(self):
         """N12: a block several personas share is one `personas/parts/<part>.md`, placed by a `{{PART}}` line of

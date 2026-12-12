@@ -21,7 +21,8 @@ filed its own report".
 A completion claim (`STATUS: done` or `release-ready`, SPEC §14.11) from a ledger-gated target
 (the Build division, feature agents) is filed as `done` only when donegate.after_run finds
 nothing missing: a new commit that keeps the pre-run HEAD as an ancestor, a clean tree, and the
-ledger row (release-ready: >= unit-test-verified from a verifier other than the target).
+ledger row (release-ready: >= unit-test-verified from a verifier other than the target); a Build
+unit whose HEAD is still the pre-run HEAD needs only a clean tree.
 Otherwise it is `info` "unverified: … (<reason>)". From any other target it is filed as `done`,
 as `orche report done` would.
 
@@ -114,7 +115,8 @@ CHANGED_SHOWN = 5
 FINISH_TURNS = 8
 FINISH_MIN_S = 60       # TIMEBOX left below which no finishing continuation starts
 FINISH_PROMPT = ("Your run ended without a valid completion: {gap}. Do only the closing steps your brief requires "
-                 "(commit, ledger row from your VERIFY output, REPORT.md, the final STATUS line). Start no new work. "
+                 "(commit, when your brief allows commits and you changed files; ledger row from your VERIFY output; "
+                 "REPORT.md; the final STATUS line). Start no new work. "
                  "If you cannot finish, end with STATUS: blocked and one OWNER line.")
 _TIMEBOX = re.compile(r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)(?![a-z])", re.IGNORECASE)
 

@@ -62,9 +62,9 @@ def janitor_line(cfg):
     from . import janitor
     st = {**janitor.DEFAULTS, **(cfg.get("janitor") or {})}
     on = janitor.enabled_flag().exists()
-    what = (f"cleans up daily (the heartbeat starts it when the last pass is a day old); retired agents' "
-            f"workspaces and build caches or scratch files idle {st['idle_days']} days go to a trash emptied after "
-            f"{st['trash_days']} days")
+    what = (f"cleans up daily (the heartbeat starts it when the last pass is a day old); retired agents' workspaces "
+            f"go, build caches idle {st['idle_days']} days are deleted outright and scratch files idle "
+            f"{st['idle_days']} days go to a trash emptied after {st['trash_days']} days")
     return on, _line("Janitor", what, "On" if on else "Off", "let the janitor clean up",
                      "Main runs `orche janitor enable`")
 
@@ -271,8 +271,9 @@ def running_lines(reg, key, root, cfg, gate=None) -> list:
             "when you write")
     st = {**janitor.DEFAULTS, **(cfg.get("janitor") or {})}
     jan_on, _ = janitor_line(cfg)
-    jan = (f"daily (the heartbeat starts it when the last pass is a day old); moves retired units' workspaces, and build caches of units idle for "
-           f"{st['idle_days']} days, to a trash it empties after {st['trash_days']} days; touches nothing in the "
+    jan = (f"daily (the heartbeat starts it when the last pass is a day old); removes retired units' workspaces, "
+           f"deletes build caches of units idle for {st['idle_days']} days outright (one graveyard row, no trash) and "
+           f"moves their scratch files to a trash it empties after {st['trash_days']} days; touches nothing in the "
            "repository" if jan_on else 'off; say "let the janitor clean up" (listed below)')
     git = (Path(root) / ".git").exists()
     base, ok = publish.gate(root, cfg, key) if git else (None, False)

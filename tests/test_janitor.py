@@ -47,6 +47,8 @@ class JanitorCase(support.TempHomeCase):
         self.addCleanup(setattr, archive, "zstd_bin", self._orig_zstd)
         self.calls, self.dirty, self.not_ignored, self.landed, self.ignored_dirs = [], {}, set(), set(), {}
         self.submodules = {}   # worktree path -> `git submodule status --recursive` output
+        self.worktree_lists = {}   # main checkout -> `git worktree list --porcelain` output (unset: git fails)
+        self.worktree_remove = shell.Result(0, "", "", [])
         self._orig_runner, shell.RUNNER = shell.RUNNER, self.fake_runner
         self.addCleanup(setattr, shell, "RUNNER", self._orig_runner)
         self.claude = self.w / "claude-projects"
@@ -71,6 +73,10 @@ class JanitorCase(support.TempHomeCase):
             return self.ok({"worktrees": [{"id": f"repo-acme::{p}", "path": str(p)} for p in self.orca_paths]})
         if argv[1:3] == ["terminal", "list"]:
             return self.ok({"terminals": self.terminals})
+        if argv[0] == "git" and argv[3:5] == ["worktree", "list"] and argv[2] in self.worktree_lists:
+            return shell.Result(0, self.worktree_lists[argv[2]], "", argv)
+        if argv[0] == "git" and argv[3:5] == ["worktree", "remove"]:
+            return self.worktree_remove
         if argv[0] == "git" and argv[3] == "status":
             return shell.Result(0, self.dirty.get(argv[2], ""), "", argv)
         if argv[0] == "git" and argv[3] == "submodule":
@@ -805,7 +811,7 @@ class CostlyTest(JanitorCase):
 
 
 class FinishedWorkerTest(JanitorCase):
-    """Rule B: a landed, quiet worker is retired; a retired worker's leftover worktree is removed."""
+    """Rule B: a landed worker is retired once nothing holds it; a retired worker's leftover worktree is removed."""
 
     def setUp(self):
         super().setUp()
@@ -836,10 +842,10 @@ class FinishedWorkerTest(JanitorCase):
         data = data or self.run_json()
         return [c for c in data["candidates"] if c["trigger"] in ("landed", "retired") and c["kind"] != "sessions"]
 
-    def test_a_landed_quiet_worker_is_retired(self):
+    def test_a_landed_worker_is_retired(self):
         (row,) = self.rows()
         self.assertEqual((row["action"], row["target"], row["reason"]),
-                         ("retire", "feat-acme-pay", "work landed, quiet 10d"))
+                         ("retire", "feat-acme-pay", "work landed"))
         data = self.run_json()
         self.assertFalse(any(c["target"] == str(self.next) for c in data["candidates"]))  # leaving: no cache row
         self.orche("janitor", "enable")
@@ -852,12 +858,21 @@ class FinishedWorkerTest(JanitorCase):
         self.assertIn("retired: landed", (self.proj / "docs/GRAVEYARD.md").read_text())
         self.assertEqual(registry.load()["events"][-1]["by"], "janitor")
 
-    def test_recent_activity_or_unlanded_work_gives_no_row(self):
-        path = support_activity(self, "feat-acme-pay", 2)
-        self.assertEqual(self.rows(), [])
-        path.unlink()
+    def test_a_landed_worker_does_not_wait_for_idle_days(self):
+        support_activity(self, "feat-acme-pay", 0)
+        self.set_pay(last_activity=iso(0))
+        (row,) = self.rows()
+        self.assertEqual((row["action"], row["reason"]), ("retire", "work landed"))
+        self.orche("janitor", "enable")
+        self.run_json()
+        self.assertEqual(self.pay_status(), "retired")
+
+    def test_unlanded_work_gives_no_row_however_quiet(self):
         self.landed.clear()
+        self.set_pay(last_activity=iso(30))
         self.assertEqual(self.rows(), [])
+        self.orche("janitor", "enable")
+        self.run_json()
         self.assertEqual(self.pay_status(), "active")
 
     def test_a_paused_worker_counts(self):
@@ -876,12 +891,12 @@ class FinishedWorkerTest(JanitorCase):
         self.terminals.append({"handle": "t3", "title": "feat-acme-pay"})
         (row,) = self.rows()
         self.assertEqual((row["action"], row["reason"]),
-                         ("skip", "work landed, quiet 10d; live terminal feat-acme-pay"))
+                         ("skip", "work landed; live terminal feat-acme-pay"))
         self.terminals.pop()
         self.dirty[str(self.pay)] = " M src/pay/a.py\n?? .orche/feat/pay/HANDOFF.md\n"
         (row,) = self.rows()
         self.assertEqual((row["action"], row["reason"]),
-                         ("skip", "work landed, quiet 10d; uncommitted work: src/pay/a.py"))
+                         ("skip", "work landed; uncommitted work: src/pay/a.py"))
         self.orche("janitor", "enable")
         self.run_json()
         self.assertEqual(self.pay_status(), "active")
@@ -914,6 +929,139 @@ class FinishedWorkerTest(JanitorCase):
         self.orca_paths.remove(self.pay)
         (row,) = self.rows()
         self.assertEqual((row["action"], row["reason"]), ("skip", "not listed by Orca"))
+
+
+def porcelain(*entries):
+    """`git worktree list --porcelain` text: each entry is (path, its attribute lines...)."""
+    return "".join(f"worktree {path}\n" + "".join(f"{ln}\n" for ln in lines) + "\n" for path, *lines in entries)
+
+
+class StrayTest(JanitorCase):
+    """Rule C: a worktree Orche does not know (made with `git worktree add`) goes once its branch landed, it is
+    clean, holds no `.env*`, was not written for a day and no terminal is in it; otherwise a skip says why."""
+
+    SHA = "c0ffee" + "0" * 34
+
+    def setUp(self):
+        super().setUp()
+        self.stray = self.w / "acme-hotfix"
+        self.touch("acme-hotfix/src/fix.txt", days_ago=3)
+        self.age_tree(self.stray, 3)
+        self.landed.add("hotfix/login")
+        self.listing(("hotfix/login",))
+
+    def listing(self, *strays):
+        """The main checkout's listing: itself, a registered unit's worktree, the queue's clone and `strays`
+        ((branch or None for detached, extra lines...) at self.stray, or (path, branch, ...))."""
+        entries = [(self.proj, "HEAD " + "a" * 40, "branch refs/heads/main"),
+                   (self.wt["build"], "HEAD " + "b" * 40, "branch refs/heads/hotfix/login-old"),
+                   (self.home / "queue" / "acme" / "checkout", "HEAD " + "d" * 40, "branch refs/heads/queue")]
+        for spec in strays:
+            path, (branch, *extra) = (spec[0], spec[1:]) if isinstance(spec[0], Path) else (self.stray, spec)
+            head = ["HEAD " + self.SHA, f"branch refs/heads/{branch}" if branch else "detached"]
+            entries.append((path, *head, *extra))
+        self.worktree_lists[str(self.proj)] = porcelain(*entries)
+
+    def rows(self, data=None):
+        return [c for c in (data or self.run_json())["candidates"] if c["trigger"] == "landed-stray"]
+
+    def reason(self):
+        (row,) = self.rows()
+        self.assertEqual(row["action"], "skip", row)
+        return row["reason"]
+
+    def removes(self):
+        return [c for c in self.calls if c[:1] == ["git"] and c[3:5] == ["worktree", "remove"]]
+
+    def test_a_landed_clean_quiet_stray_is_removed_without_force(self):
+        (row,) = self.rows()               # the main checkout, a unit's worktree and the queue's clone: no row
+        self.assertEqual((row["action"], row["target"], row["reason"]),
+                         ("remove", str(self.stray), "work landed; not an Orche unit's worktree"))
+        self.assertEqual(self.removes(), [])                                  # dry run: nothing removed
+        self.orche("janitor", "enable")
+        (row,) = self.rows(self.run_json())
+        self.assertEqual((row["result"], row.get("error")), ("removed", None))
+        self.assertEqual(self.removes(), [["git", "-C", str(self.proj), "worktree", "remove", str(self.stray)]])
+        self.assertFalse(any("--force" in c for c in self.calls))
+        glob_rows = (self.home / "graveyard.md").read_text()
+        self.assertIn(f"| acme: worktree {self.stray} on hotfix/login | landed-stray: work landed; ", glob_rows)
+        self.assertIn(f"| git worktree add {self.stray} hotfix/login | janitor |", glob_rows)
+        self.assertNotIn(str(self.stray), (self.proj / "docs/GRAVEYARD.md").read_text())   # tracked file
+
+    def test_every_hold_is_a_skip_with_its_reason(self):
+        self.landed.clear()
+        self.assertEqual(self.reason(), "not landed")
+        self.landed.add("hotfix/login")
+        self.dirty[str(self.stray)] = " M src/fix.txt\n"
+        self.assertEqual(self.reason(), "uncommitted changes")
+        (self.stray / "node_modules").mkdir()                                   # a real folder is work
+        self.dirty[str(self.stray)] = "?? node_modules/\n"
+        self.assertEqual(self.reason(), "uncommitted changes")
+        shutil.rmtree(self.stray / "node_modules")
+        self.dirty.clear()
+        env = self.touch("acme-hotfix/.env.local", "SECRET=1", days_ago=3)
+        self.assertEqual(self.reason(), "holds .env files")
+        env.unlink()
+        self.touch("acme-hotfix/src/new.txt")
+        self.assertEqual(self.reason(), "written 0 h ago")
+        self.age_tree(self.stray, 3)
+        self.terminals.append({"handle": "t9", "title": "someone", "worktreePath": str(self.stray / "src")})
+        self.assertEqual(self.reason(), "live terminal someone")
+        self.terminals.pop()
+        self.listing(("hotfix/login", "locked"))
+        self.assertEqual(self.reason(), "locked")
+        self.listing(("main",))
+        self.landed.add("main")
+        self.assertEqual(self.reason(), "on the base branch")
+        self.orche("janitor", "enable")
+        self.run_json()
+        self.assertEqual(self.removes(), [])
+
+    def test_an_untracked_node_modules_symlink_is_unlinked_first(self):
+        store = self.w / "store"
+        store.mkdir()
+        (store / "pkg.js").write_text("x")
+        link = self.stray / "node_modules"
+        link.symlink_to(store)
+        old = time.time() - 3 * DAY
+        os.utime(link, (old, old), follow_symlinks=False)
+        os.utime(self.stray, (old, old))
+        self.dirty[str(self.stray)] = "?? node_modules\n"
+        (row,) = self.rows()
+        self.assertEqual((row["action"], row["files"]), ("remove", [str(link)]))
+        self.orche("janitor", "enable")
+        (row,) = self.rows(self.run_json())
+        self.assertEqual(row["result"], "removed")
+        self.assertFalse(os.path.lexists(link))
+        self.assertTrue((store / "pkg.js").exists())                           # the link, never its target
+
+    def test_a_detached_head_in_origin_base_counts(self):
+        self.listing((None,))
+        self.assertEqual(self.reason(), "not landed")
+        self.landed.add(self.SHA)
+        (row,) = self.rows()
+        self.assertEqual((row["action"], row["ref"]), ("remove", self.SHA))
+
+    def test_a_gone_directory_drops_only_its_own_record(self):
+        shutil.rmtree(self.stray)
+        self.listing(("hotfix/login", "prunable gitdir file points to non-existent location"))
+        (row,) = self.rows()
+        self.assertEqual((row["action"], row["reason"]), ("remove", "work landed; directory already gone"))
+        self.orche("janitor", "enable")
+        self.assertEqual(self.rows(self.run_json())[0]["result"], "removed")
+        self.assertEqual(self.removes(), [["git", "-C", str(self.proj), "worktree", "remove", str(self.stray)]])
+        self.assertFalse(any(c[3:5] == ["worktree", "prune"] for c in self.calls if c[:1] == ["git"]))
+
+    def test_a_git_refusal_is_the_rows_error_and_nothing_else_is_tried(self):
+        refusal = f"fatal: '{self.stray}' contains modified or untracked files, use --force to delete it"
+        self.worktree_remove = shell.Result(128, "", refusal + "\n", [])
+        self.orche("janitor", "enable")
+        code, out, _err = self.orche("--json", "janitor", "run")
+        self.assertEqual(code, 1)                                              # a pass with an error row
+        (row,) = self.rows(json.loads(out))
+        self.assertEqual(row["error"], refusal)
+        self.assertEqual(len(self.removes()), 1)
+        self.assertTrue(self.stray.exists())
 
 
 def support_activity(case, session, days_ago):

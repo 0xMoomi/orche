@@ -40,12 +40,3 @@ def changed(where, frm, to) -> list:
             rows.append((rel, int(add) if add.isdigit() else 0, int(rem) if rem.isdigit() else 0))
     return rows
 
-
-def commits(where, frm, to) -> list:
-    out = git(where, "rev-list", "--reverse", f"{frm}..{to}") if frm else None
-    return (out or "").split()
-
-
-def commit_paths(where, sha) -> list:
-    out = git(where, "diff-tree", "--no-commit-id", "--name-only", "-r", sha)
-    return (out or "").splitlines()

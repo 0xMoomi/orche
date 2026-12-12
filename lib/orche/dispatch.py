@@ -16,17 +16,23 @@ from .flow import guard, lineage, owner
 
 # ---- targets -------------------------------------------------------------
 
-def standing_text(reg, proj_key) -> str:
+def standing_text(reg, proj_key, to=None) -> str:
     """The project's STANDING.md as briefs carry it: its Enforcement table only with the rows the owner
-    promoted (hr.mistakes.for_briefs; K7)."""
+    promoted (hr.mistakes.for_briefs; K7). For a brief (`to`: the receiving unit's session) the add-ons'
+    text follows it (addons.brief_text); a hook's reading (no `to`) never loads an add-on."""
     from .hr import mistakes
     proj = reg["projects"][proj_key]
     path = Path(units.project_root(reg, proj_key) or ".") / proj["standing"]
     try:
-        return mistakes.for_briefs(path.read_text(encoding="utf-8"))
+        text = mistakes.for_briefs(path.read_text(encoding="utf-8"))
     except OSError:
         log.log("hooks", f"dispatch: no STANDING.md at {path}")
-        return "(no STANDING.md)"
+        text = "(no STANDING.md)"
+    if to is None:
+        return text
+    from . import addons
+    extra = addons.brief_text(proj_key, to)
+    return f"{text.rstrip()}\n\n{extra}" if extra else text
 
 
 # ---- relay ---------------------------------------------------------------
@@ -53,7 +59,8 @@ def _cross_project_error(r, to, target_proj, sender_proj):
 
 
 def _retired_error(t):
-    """The runner and `orche report` refuse a retired target; a dispatch refuses it before any write."""
+    """The runner and `orche report` refuse a retired target; a brief or AMEND to it is refused before any write
+    (a STOP is recorded: _deliver)."""
     return f"{brief.REFUSE}target {t.session} is retired."
 
 
@@ -98,8 +105,8 @@ def plan_blocks(r, bodies, frm) -> list:
 
     Targets must belong to the sender's project (R-XPROJ): a brief whose TO resolves to another
     project's Main becomes an external-request pointer to it; any other cross-project target is refused.
-    A retired target is refused; so are an asleep stage-gated target and a missing worktree (not for
-    STOP). AMEND/STOP need the unit's BRIEF.md.
+    A retired target is refused, except by a STOP (recorded, _deliver); so are an asleep stage-gated target and
+    a missing worktree (not for STOP). AMEND/STOP need the unit's BRIEF.md.
     """
     plans = []
     cfg = config.load()
@@ -140,7 +147,7 @@ def plan_blocks(r, bodies, frm) -> list:
             t = r.resolve_to(raw_to, prior.project)
             if t is None:
                 raise brief.Refusal(_target_error(r, raw_to))
-            if t.status == "retired":
+            if t.status == "retired" and block.kind != "stop":
                 raise brief.Refusal(_retired_error(t))
             if t.project != frm.project:
                 raise brief.Refusal(_cross_project_error(r, t.session, t.project, frm.project))
@@ -174,6 +181,7 @@ def _partial_refusal(lines, refused, total):
 
 
 RUNNER_NOT_LIVE = " (no live run)"
+RETIRED_STOP = "stop-recorded (target retired)"
 
 
 def _run_delivery(plan, terms) -> str:
@@ -216,12 +224,19 @@ def _deliver(r, plan, b, status, summary, frm, terms, cfg=None, by=None):
     here and gets no target pointer (ruling 6); an exception is `runner-failed`. A pane unit gets
     its pointer (`via: dispatch`, injected at the target's next prompt) and a detached
     `orche deliver <unit>` (`deliverer-started`; `deliverer-failed` when it cannot start), which
-    types the inbox line. `b` is the unit's Brief (the one just written, or the prior one for a
-    STOP). `by` names who relayed in the events line (default the sender; triage passes `triage`)."""
+    types the inbox line. A STOP to a retired target (RETIRED_STOP) only gets that `via: dispatch` STOP
+    pointer, so a wait on the unit ends (flow.lineage); nothing types it and no run is signalled. `b` is
+    the unit's Brief (the one just written, or the prior one for a STOP). `by` names who relayed in the
+    events line (default the sender; triage passes `triage`)."""
     rev = b.rev
     by = by or frm
+    target = r.member(plan.to)
     runner = deliver.runner_wanted(r, plan.to, cfg if cfg is not None else config.load())
-    if runner and plan.block.kind != "stop" and runs.in_sandbox():
+    if plan.block.kind == "stop" and target is not None and target.status == "retired":
+        inbox.write(inbox.make(plan.unit, frm, plan.to, status, report_path=str(b.path), brief_rev=rev,
+                               summary=summary, via="dispatch"))
+        state = RETIRED_STOP
+    elif runner and plan.block.kind != "stop" and runs.in_sandbox():
         _defer(plan, b, status, summary, frm, terms)
         state = DEFERRED
     elif runner:
@@ -298,6 +313,8 @@ def _feedback(frm, unit, to, rev, state, kind=None, by=None, extra=""):
         summary += f" — run `orche deliver {unit}`"
     elif state == "runner-stop-requested" + RUNNER_NOT_LIVE:
         summary += " — already finished (or still queued: a queued run will not start)"
+    elif state == RETIRED_STOP:
+        summary += ": the STOP ends the unit's wait; nothing was delivered and no run was stopped"
     if extra:
         summary += "\n" + extra
     try:        # best-effort: after a started runner nothing may turn the relay into an error
@@ -415,7 +432,7 @@ def relay_outcome(r, bodies, frm, deadline=None, by=None, skip=None) -> Outcome:
         else:
             lin, parent = lineage.assign(r.reg, frm, by) if block.kind == "brief" else (None, None)
             lin = lin or line_of
-            b = brief.write(block, r.member(plan.to), sender, standing_text(r.reg, plan.proj),
+            b = brief.write(block, r.member(plan.to), sender, standing_text(r.reg, plan.proj, to=plan.to),
                             prior=plan.prior, timeout=min(0.5, terms.remaining()), lineage=lin, parent=parent,
                             model=vendors.of(r.reg, r.member(plan.to)))
             if block.kind == "brief" and frm.kind != "div" and line_of is None:

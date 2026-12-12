@@ -271,8 +271,8 @@ class RunTest(GateCase):
             path.write_text("x\n")
 
     def test_commit_and_tree_gaps(self):
-        # R1
-        self.assertEqual(self.run_("done", self.before, self.before), ("no commit",))
+        # R1: a feature's done needs its commit
+        self.assertEqual(self.run_("done", self.before, self.before, member=self.feat), ("no commit",))
         head = self.commit(self.wt, "work one")
         # R2
         self.assertEqual(self.run_("done", self.before, head), (f"no ledger row for {head[:7]}",))
@@ -288,10 +288,32 @@ class RunTest(GateCase):
         self.untracked(".claude/agents/other.md")
         self.assertEqual(self.run_("done", self.before, head), ("uncommitted changes",))
 
+    def test_a_build_unit_that_made_no_commit_finishes_on_a_clean_tree(self):
+        """R1b: a read-only, feasibility, install or coordination brief: no commit, no ledger row, no queue facts
+        (a [skip ci] code commit already on the branch is not this run's); a dirty tree is still a gap."""
+        head = self.commit(self.wt, "earlier work [skip ci]")
+        cfg = {"review": {"deep_lines": 400}}
+        self.assertEqual(donegate.after_run(self.build, "done", str(self.wt), head, head, base_ref=self.before,
+                                            cfg=cfg).missing, ())
+        self.assertEqual(self.run_("release-ready", head, head), ())
+        self.assertEqual(self.run_("done", head, head, member=self.feat), ("no commit",))
+        self.untracked("wip.txt")
+        self.assertEqual(self.run_("done", head, head), ("uncommitted changes",))
+
     def test_a_foreign_untracked_file(self):
         """R5."""
         head = self.commit(self.wt, "work two")
         self.untracked("wip.txt")
+        self.assertEqual(self.run_("done", self.before, head), ("uncommitted changes",))
+
+    def test_a_worktree_nested_in_the_units_worktree_is_not_uncommitted_work(self):
+        """R5b: a head's `.wt-<topic>` worktree of the same repository is no change; another repository is."""
+        head = self.commit(self.wt, "work nested")
+        self.row(head, "type-check-only")
+        self.git(self.wt, "worktree", "add", "-q", "-b", "topic", ".wt-topic")
+        (self.wt / ".wt-topic" / "draft.txt").write_text("x\n")
+        self.assertEqual(self.run_("done", self.before, head), ())
+        self.git_init(self.wt / "vendored", "init vendored")
         self.assertEqual(self.run_("done", self.before, head), ("uncommitted changes",))
 
     def test_row_gaps(self):
@@ -309,6 +331,22 @@ class RunTest(GateCase):
         # R11
         self.row(head, "unit-test-verified", "verifier-1")
         self.assertEqual(self.run_("release-ready", self.before, head), ())
+
+    def test_a_row_for_a_commit_with_the_same_tree_counts(self):
+        """R-LEDGER-1: an empty commit or a message-only rewrite on top of a verified commit keeps its row, in the
+        runner's gate, `orche report` and the Stop hook."""
+        verified = self.commit(self.wt, "work tree")
+        self.row(verified, "type-check-only")
+        self.git(self.wt, "commit", "-q", "--allow-empty", "-m", "nothing")
+        head = self.rev(self.wt)
+        self.assertEqual(self.run_("done", self.before, head), ())
+        p = donegate.for_report(self.build, str(self.repo), "done")
+        self.assertEqual((p.missing, p.head, p.row["sha"]), ((), head, verified))
+        status = self.wt / ".orche" / "div" / "build" / "STATUS.md"
+        status.parent.mkdir(parents=True)
+        status.write_text("ok\n")
+        who = SimpleNamespace(member=self.build, session=None, place=None)
+        self.assertEqual(donegate.may_stop("STATUS: done", SimpleNamespace(reg=self.reg), who, str(self.wt)), (0, ""))
 
     def change(self, rel, message):
         path = self.wt / rel
@@ -331,7 +369,7 @@ class RunTest(GateCase):
         self.assertEqual(gaps(docs, self.before), ())                       # a docs-only [skip ci] is fine
         head = self.change("src/app.py", "fix the cart [skip ci]")
         self.assertEqual(gaps(head, self.before),
-                         (f"a commit that changes code carries [skip ci] ({head[:7]}): add a commit without it",))
+                         (f"head {head[:7]} carries [skip ci] on a code change (STANDING 4 reads the head commit's message only): add a commit without it on top",))
         self.assertEqual(gaps(head, None), ())
         base = head
         head = self.change("src/payments/charge.py", "charge in cents")

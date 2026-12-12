@@ -334,3 +334,55 @@ class ReviewTableTest(support.TempHomeCase):
         self.assertEqual(ledger.review_for("acme", "12", self.SHA, "pre")["verdict"], "pass")
         self.assertIsNone(ledger.review_for("acme", "12", self.SHA, "build"))
         self.assertTrue((self.home / "ledger" / "acme.review.tsv").is_file())
+
+
+class TreeRowTest(support.TempHomeCase):
+    """row_for_head: the exact sha's row, else the newest of the last 20 rows whose commit has HEAD's tree."""
+
+    def setUp(self):
+        super().setUp()
+        import subprocess
+        self.repo = self.home / "repo"
+        env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+               "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+
+        def git(*argv):
+            return subprocess.run(["git", "-C", str(self.repo), "-c", "commit.gpgsign=false", *argv], check=True,
+                                  capture_output=True, text=True, env=env).stdout.strip()
+        self.git = git
+        self.repo.mkdir()
+        git("init", "-q")
+        (self.repo / "a.txt").write_text("a\n")
+        git("add", "a.txt")
+        git("commit", "-q", "-m", "verified work")
+        self.verified = git("rev-parse", "HEAD")
+
+    def row(self, sha, verdict="unit-test-verified"):
+        ledger.append("acme", ledger.make_row("7", sha, verdict, "log", "verifier-1"))
+
+    def test_an_empty_commit_or_a_message_rewrite_keeps_the_row_a_new_tree_does_not(self):
+        self.row(self.verified)
+        self.git("commit", "-q", "--allow-empty", "-m", "nothing")
+        empty = self.git("rev-parse", "HEAD")
+        self.assertIsNone(ledger.row_for_sha("acme", empty))
+        self.assertEqual(ledger.row_for_head("acme", self.repo, empty)["sha"], self.verified)
+        self.git("commit", "-q", "--amend", "--allow-empty", "-m", "reworded")
+        self.assertEqual(ledger.row_for_head("acme", self.repo, self.git("rev-parse", "HEAD"))["sha"], self.verified)
+        (self.repo / "a.txt").write_text("changed\n")
+        self.git("commit", "-q", "-am", "new tree")
+        self.assertIsNone(ledger.row_for_head("acme", self.repo, self.git("rev-parse", "HEAD")))
+        self.assertIsNone(ledger.row_for_head("acme", self.repo, None))
+
+    def test_the_exact_row_wins_unresolvable_rows_are_skipped_only_the_newest_20_count(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "nothing")
+        empty = self.git("rev-parse", "HEAD")
+        self.row(empty, "type-check-only")
+        self.row(self.verified)
+        self.assertEqual(ledger.row_for_head("acme", self.repo, empty)["verdict"], "type-check-only")
+        self.git("commit", "-q", "--allow-empty", "-m", "again")
+        head = self.git("rev-parse", "HEAD")
+        self.row("d" * 40)                                  # resolves nowhere: skipped
+        self.assertEqual(ledger.row_for_head("acme", self.repo, head)["sha"], self.verified)
+        for _ in range(19):
+            self.row("d" * 40)
+        self.assertIsNone(ledger.row_for_head("acme", self.repo, head))        # beyond the newest 20

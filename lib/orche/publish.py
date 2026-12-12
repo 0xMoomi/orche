@@ -21,8 +21,8 @@ an OWNER step).
 
 The worker's name carries the issue key (`issue_of`: `des-47-…` -> DES-47, `123-…` -> #123): the PR title
 ends with ` (KEY)` and its body starts with `Fixes KEY`; the tracker's own GitHub automation moves the
-issue (Orche never calls the tracker). The body names no writer (no AI-authorship marker: a squash merge can
-copy it into history); its queue sentence appears only when the project's gate applies (`gate`).
+issue (Orche never calls the tracker). The body names no writer and carries no AI attribution line
+(github.unattributed: a squash merge can copy it into history); its queue sentence appears only when the project's gate applies (`gate`).
 
 In a team repository (registry.team) a gated done publishes nothing: it is filed with `ready_line` and
 `pr: none`, and `orche queue add <unit>` (Main, on the owner's "push") calls `publish`.
@@ -90,6 +90,13 @@ def settings(cfg, project) -> dict:
     """config `publish` with `publish.per_project.<project>` laid over it (cfg None: config.load())."""
     from . import config
     return config.for_project(config.load() if cfg is None else cfg, "publish", project)
+
+
+def push_timeout(cfg, project) -> float:
+    """How long a push waits, in seconds: config `publish.push_timeout_s` (per project too; a repository's
+    pre-push hook may run its whole verification)."""
+    from . import config
+    return float(settings(cfg, project).get("push_timeout_s") or config.DEFAULTS["publish"]["push_timeout_s"])
 
 
 def project_facts(key) -> dict:
@@ -191,8 +198,9 @@ def title_of(goal, issue="") -> str:
 
 def body_of(report, *, issue="", queued=False) -> str:
     """Appendix A.12: `Fixes KEY` first when the worker's name carries an issue key, then the unit's
-    REPORT.md, masked and capped, then the queue sentence (only when the gate applies)."""
-    text = mask.redact(str(report or "").strip())[0][:BODY_MAX]
+    REPORT.md without its AI attribution lines (github.unattributed), masked and capped, then the queue
+    sentence (only when the gate applies)."""
+    text = mask.redact(github.unattributed(report).strip())[0][:BODY_MAX]
     return (f"Fixes {issue}\n\n" if issue else "") + text + (f"\n\n{FOOTER_QUEUE}" if queued else "")
 
 
@@ -219,8 +227,8 @@ def _gh_gap(exc, what, unit) -> Gap:
     return Gap(f"{what}: {line}")
 
 
-def _push(wt, name, unit):
-    res = github.push(wt, name)
+def _push(wt, name, unit, timeout):
+    res = github.push(wt, name, timeout=timeout)
     if res.ok:
         return None
     text = res.err + res.out
@@ -287,7 +295,7 @@ def publish(member, worktree, root, *, unit, title, body, cfg=None):
     head = shell.git_head(worktree)
     if not head:
         return Gap("nothing to publish: no HEAD")
-    gap = _push(worktree, name, unit)
+    gap = _push(worktree, name, unit, push_timeout(cfg, member.project if member is not None else None))
     if gap:
         return gap
     return _ensure_pr(worktree, name, base_name, head, title, body, unit)

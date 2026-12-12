@@ -491,9 +491,11 @@ class RunTest(RunnerCase):
         self.assertNotIn("guard.sh", argv[argv.index("--settings") + 1])
 
     def test_done_without_a_commit_is_unverified_even_with_a_row_for_the_old_head(self):
-        """I-2: a stale ledger row for the pre-run HEAD no longer verifies a run that committed nothing."""
-        unit = self.brief()
-        self.ledger(("7", self.head, "unit-test-verified", "log", "verifier-1", "2026-10-18T00:00:00Z"))
+        """I-2: a stale ledger row for the pre-run HEAD no longer verifies a feature run that committed nothing."""
+        fwt = self.root / "acme-checkout"
+        self.git_init(fwt)
+        unit = self.brief(to="feat-acme-checkout")
+        self.ledger(("7", self.rev(fwt), "unit-test-verified", "log", "verifier-1", "2026-10-18T00:00:00Z"))
         self.reply("I did nothing\nSTATUS: done\nall good")
         code, _, _ = self.orche("run", unit)
         self.assertEqual(code, 0)
@@ -845,13 +847,16 @@ class FinishTest(RunnerCase):
         self.setup_calls(self.answer("I did it\nSTATUS: done\nall good", 0.31),
                          self.answer("Committed.\nSTATUS: done\ncoupon field added", 0.5),
                          COMMIT + ROW.format(verdict="unit-test-verified"))
+        d = self.fake
+        self.action(f'if ! grep -qx -- --resume "{d}/argv.txt"; then\necho work >> work.txt\nfi\n'
+                    + (d / "action.sh").read_text())        # the work call leaves its change uncommitted
         code, out, err = self.orche("run", unit)
         self.assertEqual(code, 0, out + err)
         (argv1, _), (argv2, stdin2) = self.calls()
         self.assertNotIn("--resume", argv1)
         self.assertEqual(argv2[argv2.index("--resume") + 1], "sid-1")
         self.assertEqual(argv2[argv2.index("--max-turns") + 1], str(runner.FINISH_TURNS))
-        self.assertEqual(stdin2, runner.FINISH_PROMPT.format(gap="STATUS: done (no commit)"))
+        self.assertEqual(stdin2, runner.FINISH_PROMPT.format(gap="STATUS: done (uncommitted changes)"))
         [ptr] = self.pointers("main-acme")
         self.assertEqual(ptr["status"], "done")
         self.assertEqual([(h["kind"], h["cost_usd"]) for h in self.history()], [("work", 0.31), ("finish", 0.19)])
@@ -870,7 +875,8 @@ class FinishTest(RunnerCase):
         self.action(f'if ! grep -qx -- --resume "{d}/argv.txt"; then\n{skip}fi\n' + (d / "action.sh").read_text())
         self.orche("run", unit)
         sha = self.rev(self.wt)[:7]
-        gap = f"STATUS: done (a commit that changes code carries [skip ci] ({sha}): add a commit without it)"
+        gap = (f"STATUS: done (head {sha} carries [skip ci] on a code change (STANDING 4 reads the head commit's "
+               "message only): add a commit without it on top)")
         (_a1, _s1), (_a2, stdin2) = self.calls()
         self.assertEqual(stdin2, runner.FINISH_PROMPT.format(gap=gap))
         [ptr] = self.pointers("main-acme")
@@ -1352,6 +1358,20 @@ class RelayRunnerTest(RunnerCase):
         self.assertEqual(self.pointers("div-acme-build"), [])
         self.assertTrue(runs.stop_requested("acme", unit))    # marker written: a queued run gives up
 
+    def test_stop_to_a_retired_runner_target_files_its_pointer_and_signals_no_run(self):
+        unit = self.brief()
+        reg = registry.load()
+        reg["projects"]["acme"]["divisions"]["build"]["status"] = "retired"
+        registry.save(reg)
+        with mock.patch.object(runs, "stop", side_effect=AssertionError("signalled")):
+            self.relay(body=f"STOP {unit} enough")
+        self.assertEqual((self.spawned, self.sends(), self.deliverers), ([], [], []))
+        self.assertFalse(runs.stop_requested("acme", unit))
+        self.assertEqual([(p["unit"], p["status"], p["via"]) for p in self.pointers("div-acme-build")],
+                         [(unit, "stop", "dispatch")])
+        self.assertEqual(self.feedback(), [f"relayed {unit} → div-acme-build rev 1 (stop-recorded (target retired)): "
+                                           "the STOP ends the unit's wait; nothing was delivered and no run was stopped"])
+
     def test_stop_runner_failure_feedback_is_stop_specific(self):
         """A STOP whose runner delivery raised never advises a re-run; it is urgent."""
         unit = self.brief()
@@ -1623,9 +1643,10 @@ class GateScopeTest(RunnerCase):
         self.git_init(self.repo, "docs/LEDGER.tsv")
         self.orche("run", main)
         self.assertEqual(self.outcome(main)[0], "done")
-        build = self.brief()
+        build = self.brief()          # a Build unit that changed nothing (read, feasibility, coordination) finishes
         self.orche("run", build)
-        self.assertEqual(self.outcome(build), ("info", "unverified: STATUS: done (no commit)\nfindings in REPORT.md"))
+        self.assertEqual(self.outcome(build), ("done", "findings in REPORT.md\nPR: none (no change against origin/main; "
+                                                       "nothing published)"))
         verified = self.brief()
         self.commit_action()
         self.orche("run", verified)
@@ -1656,8 +1677,8 @@ class RunAdmissionTest(RunnerCase):
         self.assertEqual((rec["status"], rec["pointer_filed"]), ("blocked", True))
 
     def test_two_units_for_one_target_run_one_after_the_other(self):
-        """I-B: unit 2 waits for the target lock while unit 1 (a real run) works; unit 1's commit
-        is no longer credited to unit 2."""
+        """I-B: unit 2 waits for the target lock while unit 1 (a real run) works; unit 2's HEAD at start is read
+        after the lock (unit 1's commit), so unit 2 made no commit of its own: a Build done on unit 1's PR."""
         first, second = self.brief(), self.brief()
         self.ledger()
         self.action(f"grep -q 'unit: {first}' \"$(dirname \"$0\")/stdin.txt\" || exit 0\n" + COMMIT
@@ -1674,7 +1695,8 @@ class RunAdmissionTest(RunnerCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(proc.wait(timeout=20), 0)
         got = {p["unit"]: (p["status"], p["summary"]) for p in self.pointers("main-acme")}
-        self.assertEqual(got, {first: ("done", self.published("ok")), second: ("info", "unverified: STATUS: done (no commit)\nok")})
+        self.assertEqual(got, {first: ("done", self.published("ok")), second: ("done", self.published("ok"))})
+        self.assertEqual(self.run_record(second)["head_before"], self.rev(self.wt))
         self.assertGreater(time.monotonic() - started, 0.3)
         self.assertEqual(list((self.home / "runs" / "acme").glob("*.lock")), [])
 

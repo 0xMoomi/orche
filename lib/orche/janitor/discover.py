@@ -99,6 +99,27 @@ def git_porcelain(root):
     return [line for line in res.out.splitlines() if line.strip()]
 
 
+def git_worktrees(root):
+    """The worktrees of the checkout `root` (`git worktree list --porcelain`), the main working tree first:
+    dicts {path (resolved), head, branch ("" when detached), main, bare, locked}; None if git failed."""
+    res = shell.git(root, "worktree", "list", "--porcelain", timeout=60)
+    if not res.ok:
+        return None
+    out = []
+    for line in res.out.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "worktree":
+            out.append({"path": real(value) or value, "head": "", "branch": "", "main": not out, "bare": False,
+                        "locked": False})
+        elif out and key == "HEAD":
+            out[-1]["head"] = value
+        elif out and key == "branch":
+            out[-1]["branch"] = value.removeprefix("refs/heads/")
+        elif out and key in ("bare", "locked"):
+            out[-1][key] = True
+    return out
+
+
 def git_ignored(root, rel):
     """True if git ignores `rel` (`git check-ignore`: exit 0), False if not (exit 1), None otherwise."""
     res = shell.git(root, "check-ignore", "-q", "--", rel, timeout=60)

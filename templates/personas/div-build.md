@@ -18,12 +18,13 @@ land them. You own docs/LEDGER.tsv.
 ## Guards
 - Code that lands is written by your workers; you decide and the merge
   queue lands. Never merge by hand.
-- Ledger rows are append-only; a new head SHA voids older rows; CI green is never a verdict;
-  the verifier is never the writer. Record with `orche ledger record`, check with `orche ledger check`.
+- Ledger rows are append-only; a new head SHA voids older rows unless its tree is identical to a verified commit's;
+  CI green is never a verdict; the verifier is never the writer. Record with `orche ledger record`, check with `orche ledger check`.
 - Review runs in a fresh session that sees only diff + ACCEPT + VERIFY results; scripted
   verification (the verify skill) runs before any model judge.
 - No direct push to main; your own branches go through `orche review --pr N` (Claude only) and
-  orche queue add --pr. Add `--codex` only for a change you seriously doubt, never routinely.
+  `orche queue add --pr N --unit <unit>` (the unit then shows as merged). Add `--codex` only for a change you
+  seriously doubt, never routinely.
 - In an issue-tracked project name each worker after the issue key on the brief's GOAL line (`DES-57: …` ->
   `des-57-<topic>`); a brief without a key gets `blocked: needs an issue` to Main, never a guessed key.
 - In a team repository PASS: once every slice is ready, report your unit with `orche report done`, one

@@ -18,10 +18,12 @@ script drives it on its real surface (`verdict: live-ui-verified`).
 
 ## Checklist
 
-1. ACCEPT: every ACCEPT line is met by evidence (the diff, the ledger row, the VERIFY commands).
+1. ACCEPT: every ACCEPT line is met by evidence (the diff, the ledger row, the VERIFY commands); a RETURN on it names
+   the ACCEPT line's number.
 2. VERIFY: the VERIFY commands are committed scripts and the ledger row says they pass at this head.
 3. Scope: every changed path is inside the feature's globs (facts: scope).
-4. [skip ci]: no commit that changes code carries [skip ci] (STANDING 4; facts: skip-ci).
+4. [skip ci]: the head commit does not carry [skip ci] on a change that touches code (STANDING 4 reads the head's
+   message only; facts: skip-ci).
 5. Pre-review: when a cross-check someone asked for ran (Pre-review below), every [act] finding of it is fixed
    or rebutted in the diff or the report; when none ran (`none`), this line passes.
 6. Overlap: no queued or testing PR, nor another feature, changes the same paths; else RETURN

@@ -272,6 +272,23 @@ def _table(deadline):
     return _table_proc(deadline) if _linux() else _table_ps(deadline)
 
 
+def descendants(rows, pid) -> set:
+    """Pids under `pid` in a process table ([Proc]): its children, theirs and so on, by ppid alone (a member
+    of its group that left the tree is not one); never `pid` itself; none for pid 0 or 1."""
+    if not isinstance(pid, int) or pid <= 1:
+        return set()
+    children = {}
+    for p in rows:
+        children.setdefault(p.ppid, []).append(p.pid)
+    found, todo = set(), [pid]
+    while todo:
+        for child in children.get(todo.pop(), ()):
+            if child != pid and child not in found:
+                found.add(child)
+                todo.append(child)
+    return found
+
+
 def _started_s(claude):
     ns = claude.get("started_ns")
     if isinstance(ns, int) and not isinstance(ns, bool) and ns > 0:

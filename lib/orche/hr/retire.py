@@ -1,5 +1,5 @@
-"""Retiring units: `orche feat retire` and the janitor's landed rule (retire), the janitor's orca-removed
-rule (retire_gone).
+"""Retiring units: `orche feat retire`, the janitor's landed rule and the merge queue's landing step (retire,
+by `janitor` or `queue`), the janitor's orca-removed rule (retire_gone).
 
 retire: refuses an onboarding entry, uncommitted work (anything in `git status` except untracked
         Orche-owned files), a HANDOFF.md without `final:` unless the branch head is already in

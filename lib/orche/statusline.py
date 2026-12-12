@@ -119,11 +119,12 @@ def division_cells(proj: dict, workers: dict) -> list:
 
 
 def waiting(reg: dict, key: str, now=None) -> tuple:
-    """(what waits on the owner: the open ask plus the units blocked on the owner, why a pause holds: the
-    spend cap reached (its USD), "owner" for an owner pause, else None)."""
+    """(what waits on the owner: the open ask plus the units blocked on an owner step, never one that waits for
+    Main; why a pause holds: the spend cap reached (its USD), "owner" for an owner pause, else None)."""
     from . import project                # light at import: the status line loads only what it uses
     from .flow import guard, owner
-    n = len(project.blocked(reg, key, now)) + (1 if owner.status(key, now) else 0)
+    n = sum(1 for u in project.blocked(reg, key, now) if u["waits_for"] == "owner") \
+        + (1 if owner.status(key, now) else 0)
     s, p = guard.spend_status(key, now), guard.pause_status(key)
     return n, (s["cap"] if s else "owner" if p else None)
 
@@ -132,13 +133,13 @@ def _lang_path():
     return paths.orche_home() / "status" / "lang"
 
 
-def cached_language() -> str:
-    """The owner's language learn_language cached (status/lang); "en" when absent or without labels."""
+def cached_language(default="en"):
+    """The owner's language learn_language cached (status/lang); `default` when absent or without labels."""
     try:
         word = _lang_path().read_text(encoding="utf-8").strip()
     except OSError:
-        return "en"
-    return word if word.isalpha() and (LABELS / f"labels.{word}.json").is_file() else "en"
+        return default
+    return word if word.isalpha() and (LABELS / f"labels.{word}.json").is_file() else default
 
 
 def learn_language(reg: dict, keys=None) -> None:

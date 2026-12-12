@@ -140,8 +140,10 @@ class LandTest(IntegratorCase):
         res = integrator.loop("acme")
         self.assertEqual(res["event"], "idle", self.queue_log())
         m = self.merges()
-        self.assertEqual([x["argv"] for x in m], [["pr", "merge", "1", "--squash", "--match-head-commit", h1],
-                                                  ["pr", "merge", "2", "--squash", "--match-head-commit", h2]])
+        self.assertEqual([x["argv"] for x in m], [["pr", "merge", "1", "--squash", "--match-head-commit", h1,
+                                                   "--subject", "pr 1 (#1)", "--body", ""],
+                                                  ["pr", "merge", "2", "--squash", "--match-head-commit", h2,
+                                                   "--subject", "pr 2 (#2)", "--body", ""]])
         self.assertEqual({x["cwd"] for x in m}, {str(self.clone.resolve())})     # gh ran in the queue's clone
         m1, m2 = m[0]["merge"], m[1]["merge"]
         self.assertEqual(git(self.clone, "rev-parse", m[1]["clone_head"] + "^1"), m1)   # PR 2 tested on top of PR 1
@@ -891,3 +893,106 @@ class OwnRefAndAuthPauseTest(IntegratorCase):
         paused = [p for p in self.notes() + self.notes("main-acme") if p["urgent"] and "paused" in p["summary"]]
         self.assertEqual(len(paused), 2, paused)
         self.assertEqual({p.get("owner") for p in paused}, {"gh auth login, then orche queue resume acme"})
+
+
+class LandingCleanupTest(IntegratorCase):
+    """Right after a proven landing, the worktree on the landed branch goes (janitor.landed_branch): a registered
+    worker is retired by `queue`, a worktree Orche does not know is removed with `git worktree remove`; a hold
+    leaves it to the janitor, and nothing here changes the landing."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["ORCHE_FAKE_ORCA"] = "1"                 # TempHomeCase drops it again
+        (self.home / "janitor.enabled").touch()
+        self.config(janitor={"claude_projects": str(self.home / "claude-projects")})
+        git(self.acme, "remote", "set-head", "origin", "main")
+        self.wt = self.home / "wt"
+        import tempfile
+        from pathlib import Path
+        outside = tempfile.TemporaryDirectory()             # strays live outside ORCHE_HOME (Orche's own)
+        self.addCleanup(outside.cleanup)
+        self.out = Path(outside.name)
+
+    def land(self, number, branch, files, *, worktree, **kw):
+        """Push `branch`, check it out at `worktree` (git worktree add), queue it and run one pass."""
+        import io
+        from contextlib import redirect_stderr
+        h = self.branch(branch, files)
+        git(self.acme, "worktree", "add", "-q", str(worktree), branch)
+        self.queue_pr(number, h, branch, **kw)
+        with redirect_stderr(io.StringIO()):                # hr.retire's progress lines
+            return integrator.loop("acme", 1)
+
+    def orca_calls(self):
+        path = self.home / "logs" / "fake-orca.jsonl"
+        return [json.loads(ln)["argv"] for ln in path.read_text().splitlines()] if path.exists() else []
+
+    def worktrees(self):
+        return git(self.acme, "worktree", "list", "--porcelain")
+
+    def checkout_status(self):
+        feats = registry.load()["projects"]["acme"]["divisions"]["build"]["features"]
+        return next(f for f in feats if f["name"] == "checkout")["status"]
+
+    def test_the_landed_workers_worktree_is_retired_at_once(self):
+        wt = self.wt / "acme-checkout"
+        res = self.land(5, "feat/checkout", {"src/pay.txt": "pay\n"}, worktree=wt)
+        self.assertEqual(res["event"], "merged", self.queue_log())
+        self.assertEqual(self.checkout_status(), "retired", self.queue_log())
+        self.assertEqual(registry.load()["events"][-1]["by"], "queue")
+        self.assertIn(["orca", "worktree", "rm", "--worktree", f"id:repo-acme::{wt}", "--json"], self.orca_calls())
+        self.assertIn("| queue |", (self.acme / "docs" / "GRAVEYARD.md").read_text())
+        self.assertIn("PR #5: feat-acme-checkout retired (tag archive/feat-checkout-", self.queue_log())
+
+    def test_a_pane_holds_the_worker_for_the_janitor(self):
+        (self.home / "fake-orca.json").write_text(json.dumps(
+            {"terminal list": {"terminals": [{"title": "feat-acme-checkout", "handle": "t1"}]}}))
+        res = self.land(5, "feat/checkout", {"src/pay.txt": "pay\n"}, worktree=self.wt / "acme-checkout")
+        self.assertEqual(res["event"], "merged")
+        self.assertEqual(self.checkout_status(), "active")
+        self.assertIn("PR #5: feat-acme-checkout left to the janitor: live terminal feat-acme-checkout",
+                      self.queue_log())
+        self.assertFalse([a for a in self.orca_calls() if a[1:3] == ["worktree", "rm"]])
+
+    def test_a_stray_on_the_landed_branch_is_removed_without_the_days_wait(self):
+        stray = self.out / "acme-typo"
+        res = self.land(6, "fix/typo", {"src/typo.txt": "t\n"}, worktree=stray, writer="")
+        self.assertEqual(res["event"], "merged", self.queue_log())
+        self.assertFalse(stray.exists(), self.queue_log())
+        self.assertNotIn(str(stray.resolve().name), self.worktrees())
+        self.assertTrue(git(self.acme, "rev-parse", "--verify", "refs/heads/fix/typo"))     # the branch stays
+        real = os.path.realpath(stray)
+        self.assertIn(f"| acme: worktree {real} on fix/typo | landed-stray: work landed; not an Orche unit's "
+                      f"worktree | git worktree add {real} fix/typo | queue |", (self.home / "graveyard.md").read_text())
+        self.assertIn(f"PR #6: removed worktree {real} (fix/typo landed; the branch stays)", self.queue_log())
+
+    def test_a_dirty_stray_stays_and_the_landing_is_the_same(self):
+        stray = self.out / "acme-typo"
+        h = self.branch("fix/typo", {"src/typo.txt": "t\n"})
+        git(self.acme, "worktree", "add", "-q", str(stray), "fix/typo")
+        (stray / "notes.txt").write_text("mine\n")
+        self.queue_pr(6, h, "fix/typo", writer="")
+        res = integrator.loop("acme", 1)
+        self.assertEqual((res["code"], res["event"]), (0, "merged"))
+        self.assertTrue((stray / "notes.txt").exists())
+        self.assertIn(f"PR #6: {os.path.realpath(stray)} left to the janitor: uncommitted changes", self.queue_log())
+
+    def test_a_cleanup_failure_never_touches_the_landing(self):
+        from orche import janitor
+        h = self.branch("feat/a", {"src/a.txt": "a\n"})
+        self.queue_pr(1, h, "feat/a")
+        with mock.patch.object(janitor, "landed_branch", side_effect=RuntimeError("boom")):
+            res = integrator.loop("acme", 1)
+        self.assertEqual((res["code"], res["event"]), (0, "merged"))
+        q = store.read("acme")
+        self.assertEqual((q["entries"], q.get("stops", 0), q["paused"]), ([], 0, None))
+        self.assertIn(("1", h), {(r["pr"], r["sha"]) for r in ledger.read("acme")})
+        self.assertIn("PR #1: cleanup after landing failed: RuntimeError: boom", self.queue_log())
+
+    def test_with_the_janitor_off_nothing_is_removed(self):
+        (self.home / "janitor.enabled").unlink()
+        stray = self.out / "acme-typo"
+        self.assertEqual(self.land(6, "fix/typo", {"src/typo.txt": "t\n"}, worktree=stray, writer="")["event"],
+                         "merged")
+        self.assertTrue(stray.exists())
+        self.assertIn(os.path.realpath(stray), self.worktrees())

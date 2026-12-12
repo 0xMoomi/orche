@@ -16,7 +16,8 @@ Verdict: the first non-blank line `VERDICT: PASS|RETURN`; finding lines `- [act]
 (structure over prose). No parsable first line → no verdict (the caller tries the next reviewer once).
 
 Depth (R-REVIEW-14): a change with a high-risk path (the head review's line 7, RISK) or more than
-`review.deep_lines` added and removed lines against origin/<base> is deep, never in a mechanical unit (deep): its
+`review.deep_lines` added and removed product lines (docs paths, lockfiles and tests not counted) against
+origin/<base> is deep, never in a mechanical unit (deep): its
 admission names the one fact it is safe because of, which a test in the PR must exercise (proves).
 """
 import re
@@ -69,13 +70,17 @@ def masked(text) -> str:
 
 def deep(cfg, changed, tier="standard") -> str:
     """Why the change `changed` ([(path, added, removed)] against origin/<base>) is reviewed in depth: `high risk
-    (<paths>)` or `size (+A -R)` over review.deep_lines; "" for an ordinary one and for a mechanical unit."""
+    (<paths>)` or `size (+A -R)` of its product lines (docs paths, lockfiles and tests not counted) over
+    review.deep_lines; "" for an ordinary one and for a mechanical unit."""
+    from ..queue import DOCS_PATHS           # here, not at the top: the queue imports this package
+    from ..queue.facts import LOCKFILES, is_docs
     if str(tier or "").strip().lower() == "mechanical":
         return ""
     risky = [p for p, _a, _r in changed if RISK.search(p)]
     if risky:
         return f"high risk ({', '.join(risky[:3])})"
-    added, removed = sum(c[1] for c in changed), sum(c[2] for c in changed)
+    product = [c for c in changed if not (TESTS.search(c[0]) or LOCKFILES.search(c[0]) or is_docs(c[0], DOCS_PATHS))]
+    added, removed = sum(c[1] for c in product), sum(c[2] for c in product)
     return f"size (+{added} -{removed})" if added + removed > int(cfg["review"]["deep_lines"]) else ""
 
 

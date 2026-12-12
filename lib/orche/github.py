@@ -1,29 +1,32 @@
 """Every GitHub step Orche takes: `gh` run in a checkout (gh finds the repository
 from it) and the remote git steps of a PR (push its branch, fetch its head). One runner on shell.run, one
-timeout (TIMEOUT; NET_S for a fetch; PUSH_S for a push: a repository's pre-push hook may run its whole
-verification) and one error, GhError. Tests put a fake `gh` on PATH and use a bare repository as origin
+timeout (TIMEOUT; NET_S for a fetch; the caller's for a push: publish.push_timeout, a repository's pre-push
+hook may run its whole verification) and one error, GhError. Tests put a fake `gh` on PATH and use a bare repository as origin
 (tests/support.fake_gh).
 
   pr_for_branch(where, branch)   the open PRs whose head is `branch` (publish, orche queue add)
   view(where, pr)                one PR (the queue, the head review)
   create / ready                 open a ready PR (publish)
-  merge(where, pr, head)         GitHub's squash merge pinned to the tested head (the integrator)
-  push(where, branch)            the unit's branch, never forced (publish)
+  merge(where, pr, head)         GitHub's squash merge pinned to the tested head, with Orche's message (the integrator)
+  push(where, branch, timeout=)  the unit's branch, never forced (publish)
   fetch_pr_head(where, pr, head) the PR's head commit into a clone (orche queue add --pr, the head review)
+  unattributed(text)             text without its AI attribution lines (a PR body, a merge message)
 """
 import json
 import os
 import re
 import tempfile
 
-from . import shell
+from . import mask, shell
 
 TIMEOUT = 60
 NET_S = 120
-PUSH_S = 1800
-PR_FIELDS = "number,url,state,baseRefName,headRefName,headRefOid,isDraft,title,reviewDecision"
+PR_FIELDS = "number,url,state,baseRefName,headRefName,headRefOid,isDraft,title,body,reviewDecision"
 AUTH = re.compile(r"gh auth login|not logged in|authentication|auth token|HTTP 401", re.IGNORECASE)
 PERMISSION = re.compile(r"permission|denied|HTTP 403|protected branch|GH006", re.IGNORECASE)
+_AI = r"\b(?:claude|codex|copilot|cursor|gemini|chatgpt|devin|aider|windsurf)\b"
+ATTRIBUTION = re.compile(r"^\s*(?:co-authored-by:.*" + _AI + r"|\W*generated with\b.*" + _AI
+                         + r"|\U0001F916|claude-session:)", re.IGNORECASE)
 
 
 class GhError(RuntimeError):
@@ -32,6 +35,13 @@ class GhError(RuntimeError):
     def __init__(self, text, result=None):
         super().__init__(text)
         self.result = result
+
+
+def unattributed(text) -> str:
+    """`text` without an AI attribution line, whole lines dropped (a PR body, the squash merge's body): a
+    `Co-Authored-By:` or `Generated with` line naming an AI tool, a line starting with the robot emoji, a
+    `Claude-Session:` line. A squash merge copies what is left onto the base branch."""
+    return "\n".join(ln for ln in str(text or "").splitlines() if not ATTRIBUTION.match(ln))
 
 
 def first_line(res) -> str:
@@ -92,18 +102,36 @@ def ready(where, pr) -> None:
 
 
 def merge(where, pr, head) -> tuple:
-    """`gh pr merge N --squash --match-head-commit <head>`: (True, "") or (False, the first line GitHub
-    answered). Always a squash."""
+    """`gh pr merge N --squash --match-head-commit <head> --subject S --body B`: (True, "") or (False, the first
+    line GitHub answered). Always a squash, always with Orche's message (merge_message): GitHub's default would
+    copy the commits' messages and trailers onto the base."""
     try:
-        run(where, "pr", "merge", str(pr), "--squash", "--match-head-commit", str(head))
+        subject, body = merge_message(where, pr, head)
+        run(where, "pr", "merge", str(pr), "--squash", "--match-head-commit", str(head), "--subject", subject,
+            "--body", body)
     except GhError as exc:
         return False, str(exc).removeprefix("gh: ")
     return True, ""
 
 
-def push(where, branch):
-    """`git push -u origin HEAD:refs/heads/<branch>`, never forced: its shell.Result (publish reads the refusal)."""
-    return shell.git(where, "push", "-u", "origin", f"HEAD:refs/heads/{branch}", timeout=PUSH_S)
+def merge_message(where, pr, head) -> tuple:
+    """(subject, body) of PR `pr`'s squash merge, from its title and body (view): `<title> (#N)`, with
+    ` [skip ci]` when the head's own [skip ci] rides a docs-only change (queue.facts.skip_ci: a docs merge still
+    skips CI), and the body without its attribution lines (unattributed), both masked; an empty body is "" and
+    still passed, so GitHub's default never returns. Raises GhError."""
+    from . import publish
+    from .queue import DOCS_PATHS, facts
+    v = view(where, pr)
+    subject = mask.redact(f"{v.get('title') or ''} (#{int(pr)})".lstrip())[0]
+    if facts.skip_ci(where, publish.base_ref(where, v.get("baseRefName") or ""), str(head), DOCS_PATHS) == "docs":
+        subject += " [skip ci]"
+    return subject, mask.redact(unattributed(v.get("body")).strip())[0]
+
+
+def push(where, branch, *, timeout):
+    """`git push -u origin HEAD:refs/heads/<branch>` within `timeout` seconds (publish.push_timeout), never
+    forced: its shell.Result (publish reads the refusal)."""
+    return shell.git(where, "push", "-u", "origin", f"HEAD:refs/heads/{branch}", timeout=timeout)
 
 
 def fetch_pr_head(where, pr, head, base="") -> None:

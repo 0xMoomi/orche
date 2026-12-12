@@ -27,6 +27,11 @@ update follows `origin/main`. Steps, each one a progress line on stderr:
    own files: card link, personas, worktree settings, hooks wiring; no intake, no Orca, never the
    user's files), without ORCHE_SESSION, so a team repository's gate PR is never opened by an update.
 
+6. after Orche itself (also when it was already up to date), every add-on folder that is its own git work tree
+   with an upstream (lib/orche/addons.py) runs `git pull --ff-only --quiet` (shell.py, never a prompt): one line
+   `add-on <name>: updated to <short sha>` or `add-on <name>: up to date`; a failed pull is one warning line on
+   stderr and never fails the update.
+
 The closing block: `Orche <old> → <new>`, one line per project, the install's `reconcile job` line (and its
 `janitor: remove` line when it removed the janitor's old 04:00 LaunchAgent), and
 the install's Staff lines when it opened a project's CEO Staff (`staff.auto_open_all`: each project whose
@@ -42,7 +47,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import mask, paths, registry, staff, statusline
+from . import addons, cli, mask, paths, registry, shell, staff, statusline
 from .cli import EXIT_OK, EXIT_USER, out
 
 EXIT_REFUSED = 2
@@ -121,6 +126,33 @@ def version_of(text) -> str:
     return match.group(1) if match else "unknown"
 
 
+def addon_pulls(dry_run=False) -> list:
+    """Step 6: `git pull --ff-only --quiet` in every add-on folder that is the top of its own git work tree (never
+    a folder inside a repository that holds ORCHE_HOME) with an upstream. One line each; a failure is a warning."""
+    lines, quiet = [], {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    for name in addons.names():
+        folder = addons.root() / name
+        top = shell.git(folder, "rev-parse", "--show-toplevel")
+        if not top.ok or os.path.realpath(top.out.strip()) != os.path.realpath(folder):
+            continue
+        if not shell.git(folder, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}").ok:
+            continue
+        if dry_run:
+            lines.append(f"would run: git pull --ff-only in add-on {name}")
+            continue
+        before = shell.git_head(folder)
+        res = shell.run(["git", "-C", str(folder), "pull", "--ff-only", "--quiet"], timeout=FETCH_TIMEOUT_S,
+                        input="", env=quiet)
+        if not res.ok:
+            said = [ln.strip() for ln in (res.err or res.out).splitlines() if ln.strip()] or [f"exit {res.code}"]
+            why = next((ln for ln in said if ln.startswith(("fatal:", "error:"))), said[0])   # not a `hint:` line
+            cli.warn(f"add-on {name}: git pull --ff-only failed: {mask.redact(why)[0]}")
+            continue
+        after = shell.git_head(folder) or ""
+        lines.append(f"add-on {name}: up to date" if after == before else f"add-on {name}: updated to {after[:7]}")
+    return lines
+
+
 def _state() -> dict:
     from . import install
     try:
@@ -181,9 +213,10 @@ def cmd_update(args):
         if new == old and not resume:
             note = "; development checkout, nothing pulled" if why else ""
             opened = staff.auto_open_all(dry_run=dry_run)
+            pulls = addon_pulls(dry_run)
             out(args, {"status": "current", "version": old, "development": why,
-                       **({"staff": opened} if opened else {})},
-                [f"already up to date ({old}{note})"] + opened)
+                       **({"staff": opened} if opened else {}), **({"addons": pulls} if pulls else {})},
+                [f"already up to date ({old}{note})"] + opened + pulls)
             return EXIT_OK
     except StepFailed as exc:
         return _failed(args, exc, [])
@@ -201,7 +234,7 @@ def cmd_update(args):
         lines += [f"would refresh {k}: orche init {k} --refresh" for k in keys]
         if changed:
             lines.append(f"then: {RESTART}")
-        lines += staff.auto_open_all(dry_run=True)
+        lines += staff.auto_open_all(dry_run=True) + addon_pulls(dry_run=True)
         out(args, {"status": "dry-run", "old": old, "new": new, "mode": mode, "projects": keys,
                    "session_files": changed, "resume": resume, "development": why}, lines)
         return EXIT_OK
@@ -239,7 +272,7 @@ def cmd_update(args):
         except StepFailed as exc:
             failed.append(exc)
             done.append(f"{key}: {exc}")
-    done += heartbeat[-1:] + old_janitor + line_notes + checked + opened
+    done += heartbeat[-1:] + old_janitor + line_notes + checked + opened + addon_pulls()
     if changed or plugin or resume:
         done.append(RESTART)
     data = {"status": "failed" if failed else "updated", "old": old, "new": new, "mode": mode, "projects": keys,

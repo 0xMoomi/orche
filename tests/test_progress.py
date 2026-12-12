@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from orche import headless, reconcile, registry, runs, statusline, units, util
+from orche import headless, procs, reconcile, registry, runs, statusline, units, util
 from orche.runs import progress
 from test_runner import RunnerCase
 
@@ -284,8 +284,50 @@ class StatusTest(LiveRunCase):
 
 
 class SilentRunTest(LiveRunCase):
+    def setUp(self):
+        super().setUp()
+        self.rows, self.tables = [], []     # the process table the heartbeat reads: no child of claude here
+        self.enterContext(mock.patch.object(procs, "table", lambda *a, **k: self.tables.append(1) or self.rows))
+
     def conds(self):
         return [c for c in reconcile.observe(registry.load(), units.now(), terms=None) if c.cls == "silent"]
+
+    def command(self, lock, pid):
+        """Rows of a Bash call's command under the lock's claude: its shell (a group of its own) and a child."""
+        return [procs.Proc(pid, lock["child_pid"], pid, "/bin/zsh -c git push", None, None),
+                procs.Proc(pid + 1, pid, pid, "git push", None, None)]
+
+    def test_an_open_tool_call_whose_command_still_runs_is_not_silent(self):
+        """A push 36 min into one Bash call: claude has a live descendant outside its own process group (the
+        command), so no note and no listing. A descendant in claude's own group (its caffeinate) is no command;
+        without an open tool call, or with the table unreadable, the run alerts as before."""
+        unit = self.brief(sender="main-acme")
+        lock = self.live(unit, quiet_min=36, tool="Bash", target="git", tool_open_min=36)
+        lock = {**lock, "pgid": lock["child_pid"]}
+        util.write_json(runs.run_dir("acme") / f"{unit}.lock", lock)
+        helper = procs.Proc(9001, lock["child_pid"], lock["child_pid"], "caffeinate -i -t 300", None, None)
+        self.rows = [helper]
+        c, = self.conds()
+        self.assertTrue(c.ready)
+        self.rows = [helper, *self.command(lock, 9002)]
+        self.assertEqual(self.conds(), [])
+        self.rows = [helper, *self.command(lock, 9002)[1:]]               # the shell gone, its child left the tree
+        self.assertEqual(len(self.conds()), 1)
+        self.rows = None
+        self.assertEqual(len(self.conds()), 1)
+        lock = self.live(unit, quiet_min=36)                               # no tool call open
+        self.rows = self.command(lock, 9002)
+        self.assertEqual(len(self.conds()), 1)
+
+    def test_one_process_table_a_pass_and_only_when_a_run_needs_it(self):
+        units_ = [self.brief(), self.brief()]
+        locks = [self.live(u, quiet_min=25, tool="Bash", target="pytest", tool_open_min=25) for u in units_]
+        self.rows = self.command(locks[0], 9100) + self.command(locks[1], 9200)
+        self.assertEqual((self.conds(), len(self.tables)), ([], 1))       # both commands run
+        for u in units_:
+            self.live(u, quiet_min=25)
+        self.tables.clear()
+        self.assertEqual((len(self.conds()), self.tables), (2, []))       # no tool call open: no table read
 
     def test_a_quiet_run_is_noticed_and_its_sender_hears_once(self):
         unit = self.brief(sender="main-acme")

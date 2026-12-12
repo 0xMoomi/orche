@@ -20,8 +20,11 @@ DEFAULTS = {
     # max_parallel: runs at once per project; max_parallel_total: across projects; min_free_mb: a run
     # waits while the machine has less free memory. usage_limit: a run's output that names a vendor's
     # usage window (patterns), when it resets (reset_patterns) and the backoff minutes otherwise.
+    # heavy_slots: cpu jobs of `orche heavy` at once on the machine; heavy_dir: its lock directory ("":
+    # ORCHE_HOME/heavy; env ORCHE_HEAVY_DIR wins), shared with any tool that takes the same locks.
     "runner": {"turns_per_minute": 3, "turns_floor": 30, "turns_ceiling": 400, "max_parallel": 4,
                "queue_wait_s": 1800, "log_keep_days": 14, "max_parallel_total": 8, "min_free_mb": 2048,
+               "heavy_slots": 2, "heavy_dir": "",
                "usage_limit": {
                    "patterns": ["usage limit", "rate[ _-]?limit", "\\b429\\b[^\\n]*\\brate",
                                 "\\brate[^\\n]*\\b429\\b", "\\bapi error:?\\s*429\\b", "too many requests",
@@ -78,8 +81,9 @@ DEFAULTS = {
     # branch_prefix = the first path segment of a feature worker's branch (null: `feat`); issues = the issue
     # tracker's team key, e.g. `DES` (a worker is then named `des-<N>-<topic>`); per_project overrides land by
     # project name, like the queue's (`orche init --base/--branch-prefix/--issues` writes them, and init reads
-    # the unset ones from the repository: lib/orche/detect.py).
-    "publish": {"base": None, "branch_prefix": None, "issues": None, "per_project": {}},
+    # the unset ones from the repository: lib/orche/detect.py). push_timeout_s = how long a push waits for the
+    # repository's pre-push hook, which may run its whole verification (per project too).
+    "publish": {"base": None, "branch_prefix": None, "issues": None, "push_timeout_s": 1800, "per_project": {}},
     # team.env: environment names and values added to every Orche session, panes and headless runs alike (the
     # team's hook switches, such as the ones that keep its decision log and auto-commit hooks out of Orche's
     # sessions); Main writes them on the owner's words. A name starting with ORCHE_, ORCA_, CLAUDE or ANTHROPIC
@@ -92,7 +96,8 @@ DEFAULTS = {
     # The review table. order: the panel's two vendors and the fallback order of a requested cross-check
     # (`orche review --pr N`; nothing starts one by itself). rounds: the RETURNs per revision counted at
     # admission. build: the head review after every publish. pane_lines: the head review's size line.
-    # deep_lines: a change with more added and removed lines, or a high-risk path, names the one fact it is
+    # deep_lines: a change with more added and removed product lines (docs, lockfiles and tests not
+    # counted), or a high-risk path, names the one fact it is
     # safe because of and a test in the PR proves it (lib/orche/review/__init__.py: deep).
     "review": {"order": ["codex", "claude-opus-5-5", "claude-sonnet-5-5"],
                "rounds": 2, "build": True, "pane_lines": 400, "deep_lines": 400},

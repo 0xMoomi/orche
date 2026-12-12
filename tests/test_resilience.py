@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import unittest
 import uuid
 from pathlib import Path
 from unittest import mock
@@ -339,6 +340,22 @@ class EnvSweepTest(SweepCase):
             self.assertNotEqual(ppid, os.getpid())        # a tab close that kills our tree leaves it running
         finally:
             os.kill(pid, signal.SIGKILL)
+
+
+class DescendantsTest(unittest.TestCase):
+    def test_descendants_follow_parent_pids_only(self):
+        """Children, grandchildren and so on by ppid; a member of the group that left the tree is not one,
+        nor is the pid itself; pid 0 or 1 has none (never the whole table)."""
+        P = procs.Proc
+        rows = [P(10, 1, 10, "claude", None, None), P(11, 10, 11, "zsh -c git push", None, None),
+                P(12, 11, 11, "git push", None, None), P(13, 12, 11, "ssh", None, None),
+                P(14, 10, 10, "caffeinate", None, None), P(20, 1, 10, "left the tree", None, None),
+                P(21, 20, 20, "its child", None, None)]
+        self.assertEqual(procs.descendants(rows, 10), {11, 12, 13, 14})
+        self.assertEqual(procs.descendants(rows, 11), {12, 13})
+        self.assertEqual((procs.descendants(rows, 13), procs.descendants(rows, 99)), (set(), set()))
+        self.assertEqual((procs.descendants(rows, 1), procs.descendants(rows, 0)), (set(), set()))
+        self.assertEqual(procs.descendants([], 10), set())
 
 
 class ReconcileTest(SweepCase):

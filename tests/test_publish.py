@@ -183,6 +183,19 @@ class PublishTest(PublishCase):
         self.assertEqual(body, "x" * publish.BODY_MAX)
         self.assertLessEqual(len(publish.title_of("y" * 100)), publish.TITLE_MAX)
 
+    def test_no_ai_attribution_line_reaches_the_body(self):
+        """Whole lines go: a co-author or `Generated with` line naming an AI tool, a robot-emoji line, a session
+        link; a person's co-author line and other text stay."""
+        report = ("report\n\nCo-Authored-By: Claude Opus 5.5 <noreply>\nco-authored-by: Codex <bot>\n"
+                  "\U0001F916 Generated with [Claude Code](https://example.com/code)\nGenerated with Cursor\n"
+                  "  \U0001F916 done\nClaude-Session: https://example.com/s/1\n"
+                  "Co-Authored-By: Pat Example <pat>\nGenerated with care by hand\n")
+        self.assertEqual(publish.body_of(report),
+                         "report\n\nCo-Authored-By: Pat Example <pat>\nGenerated with care by hand")
+        for tool in ("Copilot", "Gemini", "ChatGPT", "Devin", "Aider", "Windsurf"):
+            self.assertEqual(github.unattributed(f"a\nCo-authored-by: {tool} <x>\nb"), "a\nb", tool)
+        self.assertEqual(github.unattributed(""), "")
+
 
 class TeamFitTest(PublishCase):
     """Per-project base and prefix, the issue key from the worker's name, squash merges, patient push."""
@@ -232,7 +245,8 @@ class TeamFitTest(PublishCase):
     def test_config_for_project_and_set_project(self):
         cfg = config.load()
         self.assertEqual(config.for_project(cfg, "publish", "acme"),
-                         {"base": None, "branch_prefix": None, "issues": None, "per_project": {}})
+                         {"base": None, "branch_prefix": None, "issues": None, "push_timeout_s": 1800,
+                          "per_project": {}})
         config.set_project("publish", "acme", base="develop", branch_prefix="dev")
         cfg = config.load()
         self.assertEqual(config.for_project(cfg, "publish", "acme")["base"], "develop")
@@ -244,19 +258,59 @@ class TeamFitTest(PublishCase):
         self.assertNotIn("cross_vendor", config.DEFAULTS["review"])        # a cross-check runs only on request
         self.assertEqual(config.DEFAULTS["review"]["deep_lines"], 400)
 
-    def test_squash_merge_and_patient_push(self):
-        self.assertEqual(github.PUSH_S, 1800)
+    def test_the_push_waits_as_long_as_publish_push_timeout_s(self):
+        """A repository's pre-push hook may run its whole verification: config `publish.push_timeout_s` (1800),
+        per project too; github.push takes the caller's timeout."""
+        self.assertEqual(config.DEFAULTS["publish"]["push_timeout_s"], 1800)
+        cfg = config._merge(config.DEFAULTS, {"publish": {"per_project": {"acme": {"push_timeout_s": 3600}}}})
+        self.assertEqual((publish.push_timeout(cfg, "acme"), publish.push_timeout(cfg, "other")), (3600, 1800))
+        self.assertEqual(publish.push_timeout({"publish": {}}, "acme"), 1800)
         calls = []
         real = shell.run
 
         def spy(argv, **kw):
             calls.append((argv, kw.get("timeout")))
             return real(argv, **kw)
+        self.commit(self.repo, "b.txt", "b\n")
         with mock.patch.object(shell, "run", spy):
-            github.push(self.repo, "div/build")
-            github.merge(self.repo, 7, "abc")
-        self.assertEqual(calls[0][1], github.PUSH_S)
-        self.assertEqual(calls[1][0], ["gh", "pr", "merge", "7", "--squash", "--match-head-commit", "abc"])
+            publish.publish(BUILD, self.repo, self.repo, unit="acme-x-20261024-1", title="t", body="b", cfg=cfg)
+            github.push(self.repo, "div/build", timeout=42)
+        pushes = [timeout for argv, timeout in calls if "push" in argv]
+        self.assertEqual(pushes, [3600, 42])
+
+    def test_the_squash_merge_carries_orches_message_never_githubs_default(self):
+        """`--subject "<title> (#N)"` and `--body` (the PR body without attribution lines, masked; "" when empty,
+        never omitted); a docs-only head carrying [skip ci] keeps it on the subject, a code head does not."""
+        token = "ghp_" + "Ab3d" * 9
+        code = self.commit(self.repo, "b.txt", "b\n")
+        self.git(self.repo, "checkout", "-q", "-b", "docs/x", "origin/main")
+        (self.repo / "docs").mkdir()
+        (self.repo / "docs" / "notes.md").write_text("notes\n")
+        self.git(self.repo, "add", "docs/notes.md")
+        self.git(self.repo, "commit", "-q", "-m", "notes [skip ci]")
+        docs = self.git(self.repo, "rev-parse", "HEAD")
+        self.git(self.repo, "checkout", "-q", "-b", "feat/x", "origin/main")
+        (self.repo / "c.txt").write_text("c\n")
+        self.git(self.repo, "add", "c.txt")
+        self.git(self.repo, "commit", "-q", "-m", "c [skip ci]")
+        skip_code = self.git(self.repo, "rev-parse", "HEAD")
+        pr = {"baseRefName": "main", "headRefName": "div/build", "state": "OPEN"}
+        support.fake_gh(self.gh, {"prs": [
+            {**pr, "number": 7, "headRefOid": code, "title": "Add x (DES-4)",
+             "body": f"report\n\nCo-Authored-By: Claude Opus 5.5 <noreply>\ntoken: {token}\n"},
+            {**pr, "number": 8, "headRefOid": docs, "headRefName": "docs/x", "title": "Notes", "body": None},
+            {**pr, "number": 9, "headRefOid": skip_code, "headRefName": "feat/x", "title": "C [skip ci]", "body": ""}]})
+        self.assertEqual(github.merge(self.repo, 7, code), (True, ""))
+        self.assertEqual(github.merge(self.repo, 8, docs), (True, ""))
+        self.assertEqual(github.merge(self.repo, 9, skip_code), (True, ""))
+        merges = [c["argv"] for c in support.gh_calls(self.gh) if c["argv"][:2] == ["pr", "merge"]]
+        self.assertEqual(merges, [
+            ["pr", "merge", "7", "--squash", "--match-head-commit", code, "--subject", "Add x (DES-4) (#7)",
+             "--body", "report\n\ntoken: [REDACTED]"],
+            ["pr", "merge", "8", "--squash", "--match-head-commit", docs, "--subject", "Notes (#8) [skip ci]",
+             "--body", ""],
+            ["pr", "merge", "9", "--squash", "--match-head-commit", skip_code, "--subject", "C [skip ci] (#9)",
+             "--body", ""]])
 
 
 class SyncTest(PublishCase):

@@ -10,7 +10,8 @@ lost gate's own processes are stopped) → take the first waiting owner_ok entry
 only `--first` while main is red, none while a failed proof closed the queue) → memory guard → the
 clone's stale git locks removed → fetch, the PR's facts and the drops → main's health when the base moved
 outside the queue (§5.8) → the candidate (the head merged --no-ff onto the fetched base) → the gate →
-land with --match-head-commit → prove → ledger rows and pointers (§5.6); or a return (§5.7). An entry the
+land with --match-head-commit → prove → ledger rows and pointers (§5.6) → the landed branch's worktree goes
+(janitor.landed_branch, fail-open); or a return (§5.7). An entry the
 head review found user-visible (`surface: user`) lands only when the gate's check script said live-ui-verified;
 less returns it (R-REVIEW-12). A team project (registry.team) skips that live rule: the team's finish step shows
 the change on the issue before Main says ready (R-TEAM-2).
@@ -594,7 +595,19 @@ class Pass:
         self.to_head("info", f"merged PR #{self.pr} @{self.sha[:7]} as {m[:7]} ({g.get('gate')} "
                               f"{round(secs / 60)}m, {verdict})", head_sha=self.sha)
         _all_landed(self.project, self.reg, self.entry, self.head)
+        self.tidy()
         return _res(0, "merged", self.pr, f"merged PR #{self.pr} @{self.sha[:7]} as {m[:7]} ({verdict})")
+
+    def tidy(self) -> None:
+        """After the proof, the landed branch's worktree goes now (janitor.landed_branch: a worker retired, a
+        worktree Orche does not know removed). Fail-open: nothing here changes the landing's result."""
+        try:
+            from .. import janitor
+            for line in janitor.landed_branch(self.project, self.entry.get("branch")):
+                _log.log("queue", f"{self.project}: PR #{self.pr}: {line}")
+        except Exception as exc:  # noqa: BLE001 - a cleanup failure never touches the landing
+            _log.log("queue", f"{self.project}: PR #{self.pr}: cleanup after landing failed: "
+                              f"{type(exc).__name__}: {exc}")
 
     def restart(self) -> dict:
         mx = units.num(self.s.get("max_restarts"), config.DEFAULTS["queue"]["max_restarts"])

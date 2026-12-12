@@ -54,9 +54,9 @@ class GuideTest(support.TempHomeCase):
                       "Off: Codex is not installed. ", lines[1])
         self.assertIn("`npm install -g @openai/codex`", lines[1])
         self.assertIn("Background-run token: lets Orche start agents while no Claude window is open. Not set.", lines[2])
-        self.assertIn("Janitor: cleans up daily (the heartbeat starts it when the last pass is a day old); "
-                      "retired agents' workspaces and build caches or scratch files idle 7 "
-                      "days go to a trash emptied after 30 days. Off.", lines[3])
+        self.assertIn("Janitor: cleans up daily (the heartbeat starts it when the last pass is a day old); retired "
+                      "agents' workspaces go, build caches idle 7 days are deleted outright and scratch files idle 7 days "
+                      "go to a trash emptied after 30 days. Off.", lines[3])
         self.assertIn("More agents at once: how many workers may run in parallel. Up to 4 at once (default).", lines[4])
         self.assertEqual(len(lines), 10)
         self.assertFalse(any("otification" in ln for ln in lines))
@@ -158,8 +158,9 @@ class GuideTest(support.TempHomeCase):
         self.assertEqual(off[1], '- Janitor: off; say "let the janitor clean up" (listed below).')
         self.assertEqual(lines, [
             "- Heartbeat: every 120 s (the reconcile job): wakes Main and the divisions when work waits.",
-            "- Janitor: daily (the heartbeat starts it when the last pass is a day old); moves retired units' workspaces, and build caches of units idle for 7 days, "
-            "to a trash it empties after 30 days; touches nothing in the repository.",
+            "- Janitor: daily (the heartbeat starts it when the last pass is a day old); removes retired units' "
+            "workspaces, deletes build caches of units idle for 7 days outright (one graveyard row, no trash) and moves "
+            "their scratch files to a trash it empties after 30 days; touches nothing in the repository.",
             "- Merge queue: on when the repository has scripts/verify/ci.sh on main (runs that script on each "
             "approved PR; lands it by itself when that passes); this project: waiting; no check script on main and "
             "no PR.",

@@ -117,7 +117,7 @@ def ensure(root, key, cfg=None, open_pr=True) -> dict:
         if res.ok:
             res = shell.git(wt, "commit", "-q", "-m", COMMIT, timeout=60)
         if res.ok:
-            res = github.push(wt, BRANCH)
+            res = github.push(wt, BRANCH, timeout=publish.push_timeout(cfg, key))
         if not res.ok:
             return _waiting(reason(res))
         url = github.create(root, base=base, head=BRANCH, title=TITLE, body=body(detect.verify_command(wt))).strip()

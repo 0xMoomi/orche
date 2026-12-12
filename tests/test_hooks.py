@@ -527,15 +527,27 @@ class DispatchRelayTest(HookCase):
         self.assertEqual((folder / "BRIEF.md").read_bytes(), brief)
         self.assertEqual(len(self.inbox("div-acme-build")), pointers)
 
-    def test_stop_to_retired_target_is_refused(self):
+    def test_stop_to_retired_target_is_recorded(self):
+        """The STOP pointer goes into the retired target's inbox as for a live one (a wait on the unit ends);
+        nothing is delivered, no run is signalled, and the sender hears the target is retired."""
         unit, folder, files, brief = self._retire_build_after_one_unit()
-        pointers = len(self.inbox("div-acme-build"))
+        before = self.inbox("div-acme-build")
         res = self.send(f"```dispatch\nSTOP {unit} user changed plans\n```")
-        self.assertEqual(res.returncode, 2)
-        self.assertIn("block 1: refused — target div-acme-build is retired.", res.stdout)
+        self.assertEqual((res.returncode, res.stderr, res.stdout),
+                         (0, "", f"block 1: delivered {unit} → div-acme-build (rev 1, stop-recorded (target retired))\n"))
         self.assertEqual(sorted(p.name for p in folder.iterdir()), files)
         self.assertEqual((folder / "BRIEF.md").read_bytes(), brief)
-        self.assertEqual(len(self.inbox("div-acme-build")), pointers)
+        [stop] = [json.loads(p.read_text()) for p in self.inbox("div-acme-build") if p not in before]
+        self.assertEqual((stop["unit"], stop["from"], stop["status"], stop["brief_rev"], stop["via"]),
+                         (unit, "main-acme", "stop", 1, "dispatch"))
+        self.assertIn(f"dispatch kind=stop unit={unit} rev=1 to=div-acme-build by=main-acme "
+                      "delivery=stop-recorded (target retired)", self.events())
+        self.assertEqual(self.events().count("deliver unit="), 1)                # only the brief's deliverer
+        self.assertFalse((self.home / "runs" / "acme" / f"{unit}.stop").exists())  # no run signalled
+        [fb] = [json.loads(p.read_text())["summary"] for p in self.inbox("main-acme")
+                if json.loads(p.read_text())["summary"].startswith(f"relayed {unit} → div-acme-build rev 1 (stop")]
+        self.assertEqual(fb, f"relayed {unit} → div-acme-build rev 1 (stop-recorded (target retired)): the STOP "
+                             "ends the unit's wait; nothing was delivered and no run was stopped")
 
     def test_amend_creates_rev2_with_supersedes(self):
         self.send(DISPATCH_OK)
@@ -1953,6 +1965,26 @@ class SessionStartEndTest(HookCase):
         self.assertIn("\n\n[orche] resume acme", res.stdout)          # the card after a compaction
         self.assertEqual(res.stdout.count("## STANDING.md"), 1)
 
+    def test_main_role_names_the_owners_language_from_the_cache(self):
+        """c132: Main's role text names the owner's language from status/lang (statusline.learn_language), one line
+        under the role; no line while nothing is cached, and none for a division."""
+        line = "Owner language: {}. Answer the owner in it; briefs and reports to units stay English."
+
+        def main():
+            return self.run_hook("session_start.py", self.payload("session_start_clear.json", cwd=str(self.repo)),
+                                 ORCHE_SESSION="main-acme").stdout
+        self.assertNotIn("Owner language:", main())
+        (self.home / "status").mkdir(parents=True, exist_ok=True)
+        (self.home / "status" / "lang").write_text("ko\n")
+        out = main()
+        self.assertTrue(out.startswith("## Orche role\nsession: main-acme\nproject: acme\nstage: building\n"
+                                       + line.format("Korean") + "\n\n"), out[:300])
+        (self.home / "status" / "lang").write_text("en\n")
+        self.assertIn("\n" + line.format("English") + "\n", main())
+        build = self.run_hook("session_start.py", self.payload("session_start_clear.json",
+                                                                cwd=str(self.root / "acme-build"))).stdout
+        self.assertNotIn("Owner language:", build)
+
     def test_build_worktree_gets_build_card(self):
         out = self.run_hook("session_start.py", self.payload("session_start_clear.json",
                                                               cwd=str(self.root / "acme-build"))).stdout
@@ -2057,6 +2089,31 @@ class SessionStartEndTest(HookCase):
         env_file = self.root / "broken.sh"
         res = self.env_hook(self.payload("session_start_clear.json"), env_file)
         self.assertEqual((res.returncode, res.stdout), (0, ""))
+        self.assertEqual(env_file.read_text(), self.ENV_LINE)
+
+    def test_env_file_gets_orche_session_for_a_main_known_by_its_transcript_name(self):
+        """A Main resumed in its pane without Orche's prefix (no ORCHE_SESSION) is known by its transcript name:
+        the env file also exports ORCHE_SESSION, once, so its `orche dispatch` is identified. Never for a Main
+        that has ORCHE_SESSION, a unit, or an unnamed transcript in the main checkout."""
+        session_line = "export ORCHE_SESSION=main-acme\n"
+        transcript = self.root / "t.jsonl"
+        transcript.write_text('{"type":"user"}\n{"type":"custom-title","customTitle":"main-acme"}\n')
+        resume = self.payload("session_start_clear.json", cwd=str(self.repo), source="resume")
+        env_file = self.root / "main.sh"
+        for _ in range(2):
+            self.assertEqual(self.env_hook(resume, env_file, ORCHE_SESSION="").returncode, 0)
+        self.assertEqual(env_file.read_text(), self.ENV_LINE + session_line)
+        on_path = self.root / "on-path.sh"
+        self.assertEqual(self.env_hook(resume, on_path, path=f"/usr/bin:{self.BIN}").returncode, 0)
+        self.assertEqual(on_path.read_text(), session_line)
+        for name, payload, env in (("orche pane", resume, {"ORCHE_SESSION": "main-acme"}),
+                                   ("unit", self.payload("session_start_clear.json"), {})):
+            env_file = self.root / f"{name}.sh"
+            self.assertEqual(self.env_hook(payload, env_file, **env).returncode, 0, name)
+            self.assertEqual(env_file.read_text(), self.ENV_LINE, name)
+        transcript.write_text('{"type":"user"}\n')
+        env_file = self.root / "unnamed.sh"
+        self.assertEqual(self.env_hook(resume, env_file).returncode, 0)
         self.assertEqual(env_file.read_text(), self.ENV_LINE)
 
     def test_env_file_error_is_logged_and_the_hook_continues(self):

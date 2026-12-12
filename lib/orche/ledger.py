@@ -5,15 +5,16 @@ Canonical ledger: ORCHE_HOME/ledger/<proj>.tsv, one file per project, columns
 append-only and file order is chronological, so the newest row (last in the file)
 wins for a key. `<repo>/docs/LEDGER.tsv` is only an export of this file.
 
-The done gate (donegate.py) uses `row_for_sha` and `satisfies`.
+The done gate (donegate.py) and the queue's admission use `row_for_head` and `satisfies`.
 """
 import datetime as _dt
 import re
 from pathlib import Path
 
-from . import paths, util
+from . import paths, shell, util
 
 COLUMNS = ("pr", "sha", "verdict", "evidence", "verifier", "ts")
+TREE_ROWS = 20              # row_for_head: the newest rows a head with an identical tree may borrow from
 HEADER = "\t".join(COLUMNS)
 ORDER = ("type-check-only", "unit-test-verified", "live-ui-verified")   # weakest first
 FAILURES = ("verifier-blocked", "verifier-failed")
@@ -123,16 +124,32 @@ def _same_commit(a: str, b: str) -> bool:
 
 
 def row_for_sha(proj, sha):
-    """Newest row whose sha matches `sha` (either may be abbreviated, >= 7 chars), else None.
-
-    Used by the done gate, which always passes a full HEAD sha.
-    """
+    """Newest row whose sha matches `sha` (either may be abbreviated, >= 7 chars), else None."""
     if not sha:
         return None
     for row in reversed(read(proj)):
         if _same_commit(row["sha"], sha):
             return row
     return None
+
+
+def row_for_head(proj, where, head, timeout=10):
+    """The row that verifies `head` in the checkout `where` (R-LEDGER-1): row_for_sha's, else the newest of the
+    last TREE_ROWS rows whose commit has `head`'s tree (an empty commit or a message-only rewrite on top of a
+    verified commit; a row whose sha does not resolve in `where` is skipped), else None. One git call."""
+    row = row_for_sha(proj, head)
+    if row is not None or not head or not where:
+        return row
+    recent = [r for r in reversed(read(proj)[-TREE_ROWS:]) if SHA_RE.fullmatch(r["sha"])]
+    if not recent:
+        return None
+    asked = [head, *(r["sha"] for r in recent)]
+    res = shell.run(["git", "-C", str(where), "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+                    input="".join(f"{s}^{{tree}}\n" for s in asked), timeout=timeout)
+    trees = res.out.splitlines() if res.ok else []
+    if len(trees) != len(asked) or not trees[0].endswith(" tree"):
+        return None
+    return next((r for r, tree in zip(recent, trees[1:]) if tree == trees[0]), None)
 
 
 def lookup(rows, sha, pr=None):

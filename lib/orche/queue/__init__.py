@@ -15,8 +15,10 @@ import time
 from .. import cli, config, inbox, ledger, log as _log, paths, procs, publish, registry, roster, runs, units, util
 from . import facts, gate, repo, store
 
-DOCS_PATHS = ("**/*.md", "docs/**", ".orche/**")   # paths a [skip ci] commit may touch
+DOCS_PATHS = ("**/*.md", "docs/**", ".orche/**")   # paths a [skip ci] head may touch
 LAND_AUTO = "land-auto"     # who `approved` an entry that `land: auto` released (never the owner's word)
+NO_GATE = ("no gate: this repository has no executable scripts/verify/ci.sh on the tested commit (orche init opens a "
+           "pull request that adds one) and the brief's VERIFY names no script tracked in that commit")
 
 
 def settings(cfg, project) -> dict:
@@ -92,7 +94,7 @@ def checks(cfg, project, where, *, pr, head, base, verify, accept=None, tier="st
     Refused."""
     from ..review import deep, proves
     h7, accepted = head[:7], []
-    row = ledger.row_for_sha(project, head)
+    row = ledger.row_for_head(project, where, head)
     if not row or row.get("verdict") not in ledger.ORDER:
         raise Refused(cli.EXIT_BLOCKED, f"no ledger row for {h7}")
     changed = repo.changed(where, publish.base_ref(where, base), head)
@@ -101,12 +103,10 @@ def checks(cfg, project, where, *, pr, head, base, verify, accept=None, tier="st
     if why:
         accepted.append(why)
     if not gate.steps(where, head, verify):
-        raise Refused(cli.EXIT_BLOCKED, "no gate: add scripts/verify/ci.sh (Appendix A.13) or a committed VERIFY script")
-    skip = facts.skip_ci_commits(where, publish.base_ref(where, base), head, DOCS_PATHS)
-    if skip and not accept:
-        what = f"head {h7}" if h7 in skip else f"commit {skip[0]}"
-        raise Refused(cli.EXIT_BLOCKED, f"{what} carries [skip ci] on a code change (STANDING 4): add a commit without it")
-    if skip:
+        raise Refused(cli.EXIT_BLOCKED, NO_GATE)
+    if facts.skip_ci(where, publish.base_ref(where, base), head, DOCS_PATHS) == "code":
+        if not accept:
+            raise Refused(cli.EXIT_BLOCKED, facts.SKIP_CI_CODE.format(h7=h7))
         accepted.append(accept)
     if why_deep and not safe_because:
         raise Refused(cli.EXIT_BLOCKED, f"{why_deep}: name the one fact it is safe because of "

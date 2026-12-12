@@ -224,6 +224,22 @@ class QueueCmdTest(support.TempHomeCase):
         self.assertEqual(code, 3)
         self.assertIn(f"no ledger row for {self.head[:7]}", err)
 
+    def test_a_row_for_a_commit_with_the_same_tree_admits(self):
+        """R-LEDGER-1: an empty commit on top of the verified one keeps its row; a new tree does not."""
+        self.ready(review=None)
+        git(self.feat, "commit", "-q", "--allow-empty", "-m", "nothing")
+        self.head = git(self.feat, "rev-parse", "HEAD")
+        self.spec({"prs": [self.pr()]})
+        code, _, err = self.orche("queue", "add", self.unit)
+        self.assertEqual(code, 0, err)
+        (self.feat / "src" / "pay.py").write_text("x = 2\n")
+        git(self.feat, "commit", "-q", "-am", "new tree")
+        self.head = git(self.feat, "rev-parse", "HEAD")
+        self.spec({"prs": [self.pr()]})
+        code, _, err = self.orche("queue", "add", self.unit)
+        self.assertEqual(code, 3)
+        self.assertIn(f"no ledger row for {self.head[:7]}", err)
+
     def test_no_pre_review_admits(self):
         """A cross-check runs only on request; without its row the PR is admitted."""
         self.ready(review=None)
@@ -257,7 +273,9 @@ class QueueCmdTest(support.TempHomeCase):
         # the VERIFY names scripts/verify/ci.sh, which is gone too
         code, _, err = self.orche("queue", "add", self.unit)
         self.assertEqual(code, 3)
-        self.assertIn("no gate: add scripts/verify/ci.sh (Appendix A.13) or a committed VERIFY script", err)
+        self.assertIn("no gate: this repository has no executable scripts/verify/ci.sh on the tested commit (orche init "
+                      "opens a pull request that adds one) and the brief's VERIFY names no script tracked in that "
+                      "commit\n", err)
 
     def test_skip_ci_on_code(self):
         (self.feat / "src" / "pay.py").write_text("x = 2\n")
@@ -267,13 +285,13 @@ class QueueCmdTest(support.TempHomeCase):
         self.ready()
         code, _, err = self.orche("queue", "add", self.unit)
         self.assertEqual(code, 3)
-        self.assertIn(f"head {self.head[:7]} carries [skip ci] on a code change (STANDING 4): add a commit without it", err)
+        self.assertIn(f"head {self.head[:7]} carries [skip ci] on a code change (STANDING 4 reads the head commit's message only): add a commit without it on top", err)
 
-    def test_skip_ci_below_the_head_on_code(self):
-        """One [skip ci] rule with the facts (every commit base..head): a code commit below the head counts too."""
+    def test_skip_ci_is_read_on_the_head_commit_only(self):
+        """STANDING 4 reads the head's message only (GitHub skips a PR's CI on its head; the squash message is
+        Orche's): a [skip ci] code commit below the head is admitted, and so is a docs-only head that carries it."""
         (self.feat / "src" / "pay.py").write_text("x = 2\n")
         git(self.feat, "commit", "-q", "-am", "tweak [skip ci]")
-        skipped = git(self.feat, "rev-parse", "HEAD")
         (self.feat / "docs").mkdir(exist_ok=True)
         (self.feat / "docs" / "notes.md").write_text("notes\n")
         git(self.feat, "add", "docs/notes.md")
@@ -282,8 +300,15 @@ class QueueCmdTest(support.TempHomeCase):
         self.spec({"prs": [self.pr()]})
         self.ready()
         code, _, err = self.orche("queue", "add", self.unit)
-        self.assertEqual(code, 3)
-        self.assertIn(f"commit {skipped[:7]} carries [skip ci] on a code change (STANDING 4)", err)
+        self.assertEqual(code, 0, err)
+        from orche.queue import facts
+        base = git(self.feat, "merge-base", "main", "HEAD")
+        self.assertEqual(facts.skip_ci(self.feat, base, self.head, queue.DOCS_PATHS), "")
+        (self.feat / "docs" / "notes.md").write_text("more notes\n")
+        git(self.feat, "commit", "-q", "-am", "notes [skip ci]")
+        head = git(self.feat, "rev-parse", "HEAD")
+        self.assertEqual(facts.skip_ci(self.feat, head + "~1", head, queue.DOCS_PATHS), "docs")
+        self.assertEqual(facts.skip_ci(self.feat, base, head, queue.DOCS_PATHS), "code")
 
     # ---- success, duplicates, dry run ----------------------------------------------------
 
@@ -383,7 +408,36 @@ class QueueCmdTest(support.TempHomeCase):
         os.environ["ORCHE_SESSION"] = "main-acme"
         code, out, err = self.orche("queue", "add", "--pr", "12", "--project", "acme")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.queued()[0]["pr"], 12)
+        self.assertEqual((self.queued()[0]["pr"], self.queued()[0]["unit"]), (12, None))
+
+    def test_add_by_pr_number_with_its_unit_carries_the_unit(self):
+        """`--pr N --unit U`: a hand-opened PR linked to its unit; the entry carries the unit, its parent, rev and
+        VERIFY, so the unit's lineage lands with it."""
+        self.ready()
+        os.environ["ORCHE_SESSION"] = "main-acme"
+        code, _, err = self.orche("queue", "add", "--pr", "12", "--project", "acme", "--unit", self.unit)
+        self.assertEqual(code, 0, err)
+        e = self.queued()[0]
+        self.assertEqual((e["pr"], e["unit"], e["parent"], e["rev"], e["verify"], e["writer"]),
+                         (12, self.unit, "", 1, ["scripts/verify/ci.sh"], ""))
+
+    def test_add_by_pr_with_an_unknown_or_foreign_unit_is_refused(self):
+        self.ready()
+        os.environ["ORCHE_SESSION"] = "main-acme"
+        code, _, err = self.orche("queue", "add", "--pr", "12", "--project", "acme", "--unit", "acme-none-20261018-1")
+        self.assertEqual(code, 2)
+        self.assertIn("unknown unit 'acme-none-20261018-1'", err)
+        reg = registry.load()
+        reg["projects"]["demo"] = {**reg["projects"]["acme"], "repo_id": "repo-demo", "aliases": [],
+                                   "main_session": "main-demo", "divisions": {}}
+        registry.save(reg)
+        code, _, err = self.orche("queue", "add", "--pr", "12", "--project", "demo", "--unit", self.unit)
+        self.assertEqual(code, 1)
+        self.assertIn(f"unit {self.unit} belongs to acme, not demo", err)
+        code, _, err = self.orche("queue", "add", self.unit, "--unit", self.unit)
+        self.assertEqual(code, 1)
+        self.assertIn("--unit goes with --pr", err)
+        self.assertFalse((self.home / "queue").exists())
 
     def test_add_by_pr_number_fetches_a_head_only_origin_has(self):
         wt = self.home / "wt"
@@ -602,6 +656,13 @@ class ScopeFactsTest(support.TempHomeCase):
         git("commit", "-q", "-m", "docs")
         f = facts.gather(str(repo), project="acme", pr=5, head=git("rev-parse", "HEAD"), base=base, scope="`src/**`")
         self.assertIn("scope: outside docs/cart.md", facts.lines(f))
+        self.assertIn("skip-ci: none", facts.lines(f))
+        (repo / "src" / "cart.py").write_text("z\n")
+        git("commit", "-q", "-am", "cart [skip ci]")              # the facts' skip-ci line reads the head only
+        head = git("rev-parse", "HEAD")
+        f = facts.gather(str(repo), project="acme", pr=5, head=head, base=base, docs_paths=("docs/**",))
+        self.assertEqual(f["skip_ci"], [head[:7]])
+        self.assertIn(f"skip-ci: head {head[:7]} on a code change", facts.lines(f))
 
     def test_queue_add_takes_the_reports_safe_line(self):
         from types import SimpleNamespace

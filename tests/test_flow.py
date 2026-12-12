@@ -1,5 +1,5 @@
 """Relay guards and the owner's pause (T5, lib/orche/flow/guard.py): the autonomy window, G1 revisions,
-G2 blocked twice, G3 rate, G7 refusal streak, G8 pause, and where they show (`orche status`, the heartbeat)."""
+G2 failing twice, G3 rate, G7 refusal streak, G8 pause, and where they show (`orche status`, the heartbeat)."""
 import datetime as _dt
 import json
 import os
@@ -19,6 +19,7 @@ from test_reconcile import RepairCase
 from test_runner import RunnerCase
 
 THIRD = BODY.replace("Add coupon field", "Add loyalty badge")
+AGAIN = BODY.replace("Design note in docs/coupon.md", "Design note in docs/coupon.md, try 2")   # the same GOAL and TO
 
 
 def amend(unit, rev, goal="Add coupon field only"):
@@ -119,7 +120,7 @@ class BlockedTwiceTest(FlowCase):
         self.assertEqual(res.returncode, 2, res.stdout)
         lines = res.stdout.splitlines()
         self.assertTrue(lines[0].startswith("block 1: delivered"), lines)
-        self.assertIn(f"{unit} reported blocked 2 times in a row since", lines[1])
+        self.assertIn(f"{unit} failed or blocked 2 times in a row since", lines[1])
         self.assertIn("Ask the owner before re-sending it", lines[1])
         self.assertTrue(lines[2].startswith("block 3: delivered"), lines)
         res = self.orche("dispatch", stdin=BODY.replace("Add coupon field to checkout form",
@@ -132,6 +133,85 @@ class BlockedTwiceTest(FlowCase):
         inbox.write(inbox.make(unit, "div-acme-build", "main-acme", "blocked"))
         res = self.orche("dispatch", stdin=amend(unit, 2))
         self.assertEqual(res.returncode, 0, res.stdout)
+
+    def report(self, unit, status, ago):
+        ptr = inbox.make(unit, "div-acme-build", "main-acme", status, summary=f"{status} {ago}")
+        ptr["at"] = units.iso(units.now() - _dt.timedelta(seconds=ago))
+        inbox.write(ptr)
+
+    def test_two_failures_in_a_row_stop_the_goal_until_the_owner_has_heard(self):
+        """c132: G2 counts failed too. The refusal names what happened and what to do; the owner's word lifts it."""
+        unit = self.first().name
+        self.report(unit, "failed", 20)
+        self.report(unit, "failed", 10)
+        res = self.orche("dispatch", stdin=amend(unit, 2))
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertIn(f"{unit} failed or blocked 2 times in a row since", res.stdout)
+        self.assertIn("Ask the owner before re-sending it: tell the owner what failed and what you would try (close "
+                      "your reply with OWNER: <the decision>), and send it again once the owner has answered. STOP "
+                      "still works.", res.stdout)
+        self.assertIn(f"flow refused rule=G2 by=main-acme unit={unit} n=2", self.events())
+        self.assertEqual(self.orche("dispatch", stdin=AGAIN).returncode, 2)     # the same GOAL as a new brief
+        self.owner_spoke(later=1)
+        res = self.orche("dispatch", stdin=amend(unit, 2))
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+    def test_a_goal_that_failed_on_two_units_stops_the_third_send(self):
+        """c132, the field case: the same GOAL to the same TO failed on one unit, went again as a new brief and
+        failed there too; the third send is refused, as a new brief or as an AMEND."""
+        a = self.first().name
+        self.report(a, "failed", 20)
+        b = self.first(AGAIN).name                                       # one failure: it may go once more
+        self.report(b, "failed", 10)
+        res = self.orche("dispatch", stdin=AGAIN.replace("try 2", "try 3"))
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertIn(f"{a} and {b} failed or blocked 2 times in a row since", res.stdout)
+        self.assertIn("this brief sends div-acme-build the same GOAL again", res.stdout)
+        self.assertIn(f"flow refused rule=G2 by=main-acme unit={b} n=2", self.events())
+        res = self.orche("dispatch", stdin=amend(b, 2))
+        self.assertEqual(res.returncode, 2, res.stdout)
+        self.assertIn(f"{a} and {b} failed or blocked 2 times in a row since", res.stdout)
+
+    def test_a_done_after_a_failure_resets_the_count(self):
+        unit = self.first().name
+        self.report(unit, "failed", 30)
+        self.report(unit, "done", 20)
+        self.report(unit, "failed", 10)
+        res = self.orche("dispatch", stdin=amend(unit, 2))
+        self.assertEqual(res.returncode, 0, res.stdout)
+
+    def test_a_lineage_batch_failure_counts_a_repeat_does_not(self):
+        """A failed report filed quiet in a lineage batch counts; a filed-again repeat (quiet, `repeat`) does not."""
+        unit = self.first().name
+        for i, extra in enumerate(({"quiet": "batch"}, {"quiet": True, "repeat": 2})):
+            ptr = inbox.make(unit, "div-acme-build", "main-acme", "failed", summary="tests fail")
+            ptr.update(extra, at=units.iso(units.now() - _dt.timedelta(seconds=20 - 10 * i)))
+            inbox.write(ptr)
+        self.assertEqual(self.orche("dispatch", stdin=amend(unit, 2)).returncode, 0)
+        self.report(unit, "failed", 5)
+        self.assertEqual(self.orche("dispatch", stdin=amend(unit, 3)).returncode, 2)
+
+
+class FailedTwiceRunnerTest(RunnerCase):
+    """c132: the runner's own retries inside one run (the finish continuation, the escalation) file one report,
+    so G2 counts the run once; a second run is a second report."""
+
+    def amend_refused(self, unit):
+        from orche import brief, registry, roster
+        reg = registry.load()
+        block = brief.Block("amend", {"GOAL": "smaller"}, unit=unit, rev=2, note="owner: smaller")
+        return guard.check(reg, block, roster.Roster(reg).member("main-acme"))
+
+    def test_an_escalated_run_counts_once(self):
+        unit = self.brief(tier="mechanical")
+        self.reply("STATUS: failed\nthe build breaks")
+        self.orche("run", unit)
+        self.assertEqual([h["kind"] for h in history.read("acme")], ["work", "escalation"])
+        self.assertEqual([p["status"] for p in self.pointers("main-acme")], ["failed"])
+        self.assertIsNone(self.amend_refused(unit))
+        self.orche("run", unit)
+        self.assertEqual([p["status"] for p in self.pointers("main-acme")], ["failed", "failed"])
+        self.assertEqual(self.amend_refused(unit).rule, "G2")
 
 
 class RateTest(FlowCase):
@@ -1392,6 +1472,21 @@ class EndedWaitTest(FlowCase):
         reg["projects"]["acme"]["divisions"]["build"]["features"][0]["status"] = "retired"
         registry.save(reg)
         self.assertEqual(self.member(u)[1], "blocked")
+
+    def test_a_stop_main_dispatches_to_a_retired_target_ends_the_wait(self):
+        """`orche dispatch` records a STOP to a retired target instead of refusing it: its pointer in the
+        target's inbox ends the wait."""
+        u = self.make(self.L, self.FEAT, self.BUILD)
+        self.blocked(u, self.FEAT, self.BUILD)
+        from orche import registry
+        reg = registry.load()
+        reg["projects"]["acme"]["divisions"]["build"]["features"][0]["status"] = "retired"
+        registry.save(reg)
+        res = self.orche("dispatch", stdin=f"STOP {u} the owner dropped it")
+        self.assertEqual((res.returncode, res.stdout),
+                         (0, f"block 1: delivered {u} → {self.FEAT} (rev 1, stop-recorded (target retired))\n"))
+        p, s = self.member(u)
+        self.assertEqual((s, p["status"], p["from"]), ("stopped", "blocked", self.FEAT))
 
     def test_the_lineage_closes_with_the_ended_status(self):
         from orche import registry

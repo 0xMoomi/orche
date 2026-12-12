@@ -6,6 +6,8 @@ A Main's terminal is recorded for the bell; a Main identified without $ORCHE_SES
 heartbeat, and Main's own pane clears the mark (roster.note_pane, as the prompt hook does).
 Right after the role comes a "Role rules" card: the inject-marked block of skills/orche-main (main
 checkout), skills/orche-build (the div-*-build worktree) or skills/orche (every other unit).
+Main's text ends with one section per add-on that has text for it (`Add-on: <name>`, lib/orche/addons.py);
+no other session loads an add-on.
 Total output stays under 6,000 characters; the card is trimmed first. A project's CEO Staff
 (ORCHE_SESSION `staff-<project>`, lib/orche/staff.py) gets its own text instead: its role and persona, the
 project's card line and the newest exchanges between the owner and that project's Main, within the same
@@ -32,7 +34,8 @@ CAP = 6000
 SOURCES = ("startup", "resume", "clear", "compact")
 # Over the cap the role card goes first, whole (header included); then these lose their oldest (top) lines.
 CARD = "Role rules"
-TRIM_ORDER = ("DECISIONS.tsv (last 20)", "CHARTER.md", "STANDING.md", "HANDOFF.md", "STATUS.md")
+ADDON = "Add-on: "   # the title prefix of an add-on's section (Main only): in TRIM_ORDER it stands for each of them
+TRIM_ORDER = ("DECISIONS.tsv (last 20)", "CHARTER.md", ADDON, "STANDING.md", "HANDOFF.md", "STATUS.md")
 INJECT_START, INJECT_END = "<!-- inject:start -->", "<!-- inject:end -->"
 # The personas' principles part, so Main and the units read the same text (its "## " heading becomes the title).
 PRINCIPLES = os.path.join(ROOT, "templates", "personas", "parts", "principles.md")
@@ -88,17 +91,22 @@ def _unit_sections(reg, m):
 
 
 def _project_sections(reg, key, note=None):
-    """Main checkout: Main's role + card, or (note) the note + the generic card — never Main's rules by guess."""
+    """Main checkout: Main's role (with the owner's language when one is cached) + card (then the add-ons'
+    sections), or (note) the note + the generic card: never Main's rules by guess, and no add-on loaded."""
     from orche import dispatch
     proj = reg["projects"][key]
     stage = proj.get("stage", "?")
     standing = ("STANDING.md", dispatch.standing_text(reg, key))
     if note:
         return [("Orche role", f"{note}\nproject: {key}\nstage: {stage}"), *_role_card("orche"), standing]
+    from orche import addons, statusline
     role = f"session: {proj.get('main_session', 'main-' + key)}\nproject: {key}\nstage: {stage}"
+    lang = {"ko": "Korean", "en": "English"}.get(statusline.cached_language(default=None))
+    if lang:
+        role += f"\nOwner language: {lang}. Answer the owner in it; briefs and reports to units stay English."
     principles = (_read(PRINCIPLES) or "").partition("\n")
     return [("Orche role", role), *_role_card("orche-main"), standing,
-            *([(principles[0].lstrip("# "), principles[2])] if principles[2] else [])]
+            *([(principles[0].lstrip("# "), principles[2])] if principles[2] else []), *addons.main_sections(key)]
 
 
 def _note(r, who):
@@ -158,9 +166,9 @@ def build(sections):
         for sec in sections:
             lines = sec[1].splitlines()
             keep = 1 if victim.startswith("DECISIONS") else 0
-            if sec[0] != victim or len(lines) <= keep or fits():
+            if not (sec[0] == victim or victim == ADDON and sec[0].startswith(ADDON)) or len(lines) <= keep or fits():
                 continue
-            trimmed.append(victim)
+            trimmed.append(sec[0])
             while len(lines) > keep and not fits():
                 lines.pop(keep)
                 sec[1] = "\n".join(lines)
@@ -169,23 +177,35 @@ def build(sections):
     return (_render(sections) + "\n\n" + note())[:CAP]
 
 
-ENV_READ_CAP = 64 * 1024   # characters of $CLAUDE_ENV_FILE read to find an earlier PATH line
+ENV_READ_CAP = 64 * 1024   # characters of $CLAUDE_ENV_FILE read to find a line written earlier
 
 
-def _write_path():
-    """Append `export PATH=<plugin>/bin:"$PATH"` to $CLAUDE_ENV_FILE so the session's Bash finds `orche`.
+def _write_path(who=None):
+    """Append to $CLAUDE_ENV_FILE what the session's shell commands need. Without `who`: `export
+    PATH=<plugin>/bin:"$PATH"`, so the session's Bash finds `orche` (not when the bin is already on PATH).
+    With `who` (the session the hook identified): `export ORCHE_SESSION=<main>` when it is a project's Main
+    known by its transcript name (no ORCHE_SESSION in the hook's environment: a pane resumed without Orche's
+    prefix), so its commands (`orche dispatch`) are identified too.
 
-    Skipped when $CLAUDE_ENV_FILE is unset or empty, the bin is already on PATH, or the file's first
-    ENV_READ_CAP characters already hold the line (resume, clear and compact fire the hook again). A
-    file that does not end with a newline gets one first. Any failure is one hooks.log line."""
+    Skipped when $CLAUDE_ENV_FILE is unset or empty, or the file's first ENV_READ_CAP characters already
+    hold the line (resume, clear and compact fire the hook again). A file that does not end with a newline
+    gets one first. Any failure is one hooks.log line."""
     try:
         import shlex
-        from orche import paths
+        from orche import paths, roster
         env_file = os.environ.get("CLAUDE_ENV_FILE", "")
-        bin_dir = str(paths.PLUGIN_ROOT / "bin")
-        if not env_file or bin_dir in os.environ.get("PATH", "").split(os.pathsep):
+        if not env_file:
             return
-        line = f'export PATH={shlex.quote(bin_dir)}:"$PATH"\n'
+        if who is None:
+            bin_dir = str(paths.PLUGIN_ROOT / "bin")
+            if bin_dir in os.environ.get("PATH", "").split(os.pathsep):
+                return
+            line = f'export PATH={shlex.quote(bin_dir)}:"$PATH"\n'
+        else:
+            m = who.member
+            if m is None or m.kind != "main" or roster.env_session():
+                return
+            line = f"export ORCHE_SESSION={shlex.quote(m.session)}\n"
         lead = ""
         if os.path.exists(env_file):
             with open(env_file, encoding="utf-8") as fh:
@@ -247,6 +267,7 @@ def main():
         from orche import registry, roster
         r = roster.Roster(registry.load())
         who = r.identify(payload.get("cwd") or os.getcwd(), transcript=payload.get("transcript_path"))
+        _write_path(who)        # a Main known by its transcript name: its commands get ORCHE_SESSION
         roster.note_pane(who)   # Main's terminal for the bell; a Main outside Orche's pane command is marked
         from orche import staff
         key = staff.project_of(r.reg, who.session)

@@ -105,7 +105,9 @@ class TriggerTest(DailyCase):
     def test_a_blocked_unit(self):
         u = self.unit("A")
         self.post(u, "blocked", "No staging database")
-        self.assertIn(f"  - {u} blocked: No staging database\n", self.brief_text())
+        text = self.brief_text()
+        self.assertIn("\n1 unit waits for Main: orche status --project acme\n", text)
+        self.assertNotIn(u, text)
 
     def test_work_held_by_a_usage_limit(self):
         u = self.unit("A")
@@ -153,10 +155,13 @@ class FactsTextTest(DailyCase):
         self.assertEqual([daily.age(s) for s in (0, 59, 60, 3599, 3600, 3 * 3600 + 1200, 86400, 2 * 86400 + 3 * 3600 + 300)],
                          ["1 min", "1 min", "1 min", "59 min", "1 h", "3 h 20 min", "1 d", "2 d 3 h"])
 
-    def test_lists_stop_at_eight_and_say_how_many_more(self):
+    def test_lists_stop_at_eight_and_say_where_the_rest_is(self):
         lines = [f"  - PR #{n}: x" for n in range(11)]
-        self.assertEqual(daily._listed(lines)[-1], "  - and 3 more")
-        self.assertEqual(len(daily._listed(lines)), 9)
+        self.assertEqual(daily._listed(lines, "acme")[-1], "  - and 3 more: orche status --project acme")
+        self.assertEqual(len(daily._listed(lines, "acme")), 9)
+        f = {"landed": [], "ended": lines, "waiting": lines, "held": lines, "main": 0}
+        text = daily.render("acme", f, self.now, self.now - dt.timedelta(hours=24), True)
+        self.assertEqual(text.count("\n  - and 3 more: orche status --project acme\n"), 3)
 
     def test_yesterdays_spend_by_role_from_the_transcripts(self):
         root = self.home / "claude-projects"
@@ -307,6 +312,43 @@ class EndedWaitTest(DailyCase):
         self.assertEqual(f["waiting"], [f"  - waiting 3 h: {c} asks: pick a tax rule"])
         self.assertEqual(f["ended"], [])
         self.assertEqual(f["landed"], [f"  - {b} (done, no PR): Closed by Main"])
+
+
+class WaitsForWhomTest(DailyCase):
+    """c132: "waiting for the owner" lists only an open unit whose newest report carries an owner step, whatever
+    its status; a question or a block without one is Main's, counted in one line that says where the list is."""
+
+    def test_only_an_owner_step_waits_for_the_owner_and_the_rest_is_counted_for_main(self):
+        now, since = self.now, self.now - dt.timedelta(hours=24)
+        a, b, c, d, e = (self.unit(x) for x in "ABCDE")
+        self.post(a, "question", "Which rounding rule?", at=now - dt.timedelta(days=45))
+        self.post(b, "blocked", "No staging database", at=now - dt.timedelta(hours=2))
+        self.post(c, "blocked", "Needs the deploy key", at=now - dt.timedelta(hours=3), owner="add the deploy key")
+        self.post(d, "info", "Halfway", at=now - dt.timedelta(hours=1), owner="approve the copy")
+        self.post(e, "done", "Shipped", at=now - dt.timedelta(minutes=30), owner="announce it")   # ended: not waiting
+        f = daily.facts(registry.load(), "acme", now, since)
+        self.assertEqual(f["waiting"], [f"  - waiting 3 h: {c} asks: add the deploy key",
+                                        f"  - waiting 1 h: {d} asks: approve the copy"])
+        self.assertEqual((f["main"], f["ended"], f["landed"]), (2, [], [f"  - {e} (done, no PR): Shipped"]))
+        text = daily.render("acme", f, now, since, True)
+        self.assertIn("Waiting for the owner, oldest first (2):\n"
+                      f"  - waiting 3 h: {c} asks: add the deploy key\n"
+                      f"  - waiting 1 h: {d} asks: approve the copy\n"
+                      "2 units wait for Main: orche status --project acme\n", text)
+        self.assertNotIn(a, text)
+        self.assertNotIn(b, text)
+        self.assertEqual(daily.summary(f), "daily brief: 1 landed, 0 ended without landing, 2 wait for the owner, "
+                                           "0 held or stalled, 2 wait for Main")
+
+    def test_a_project_where_only_main_is_waited_on_still_gets_a_brief(self):
+        u = self.unit("A")
+        self.post(u, "question", "Which rounding rule?", at=self.now - dt.timedelta(days=45))
+        self.build()
+        rec = daily.read("acme")
+        self.assertIn("1 unit waits for Main: orche status --project acme", rec["text"])
+        self.assertNotIn("Waiting for the owner", rec["text"])
+        self.assertEqual(rec["summary"], "daily brief: 0 landed, 0 ended without landing, 0 wait for the owner, "
+                                         "0 held or stalled, 1 wait for Main")
 
 
 class PassTest(ReconcileCase):

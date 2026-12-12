@@ -372,6 +372,11 @@ class PanelTest(support.TempHomeCase):
         self.assertEqual(review.deep(cfg, [("src/auth/login.py", 900, 0)], "mechanical"), "")
         lower = {"review": {**cfg["review"], "deep_lines": 10}}
         self.assertEqual(review.deep(lower, [("src/a.py", 11, 0)]), "size (+11 -0)")
+        # the size counts product lines: docs paths, lockfiles and tests are not counted
+        others = [("docs/guide.md", 500, 0), ("README.md", 90, 9), ("package-lock.json", 900, 50),
+                  ("tests/test_a.py", 300, 0), ("web/a.test.ts", 50, 0)]
+        self.assertEqual(review.deep(cfg, [("src/a.py", 300, 100), *others]), "")
+        self.assertEqual(review.deep(cfg, [("src/a.py", 401, 0), *others]), "size (+401 -0)")
 
     def test_the_pair_is_the_first_two_vendors_of_the_order_that_are_up(self):
         cfg = config.DEFAULTS

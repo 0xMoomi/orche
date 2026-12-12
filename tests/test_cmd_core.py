@@ -228,7 +228,7 @@ class StatusTest(CoreCase):
             "  undelivered: acme-shop-x-20261016-1 → div-acme-shop-build (rev 2, 12 min) — "
             "run `orche deliver acme-shop-x-20261016-1`",
             "  unread: main-acme-shop has 2 report(s) waiting (oldest 25 min) — run `orche nudge main-acme-shop`",
-            f"  blocked: u2 (question, since {hhmm(11)}, 11 min) — waiting on the owner; answer in main-acme-shop",
+            "  blocked: u2 (question, 11 min) waits for Main",
             NEVER])
         self.assertTrue(out.startswith("acme-shop stage=building "))
         row = json.loads(self.orche("--json", "status", "--project", "acme")[1])[0]
@@ -238,7 +238,8 @@ class StatusTest(CoreCase):
 
     def test_status_names_units_waiting_on_the_owner(self):
         """0.6.2: a unit whose newest pointer to Main is blocked/question gets a `blocked:` line until a
-        later pointer (an AMEND or STOP files one) or BRIEF.md revision answers it, or 24 h pass."""
+        later pointer (an AMEND or STOP files one) or BRIEF.md revision answers it; the summary drops it after
+        24 h, the detail view (`--project`) keeps it."""
         root = Path(tempfile.mkdtemp(dir=self.home))
         reg = registry.load()
         reg["projects"]["acme-shop"]["path"] = str(root)
@@ -248,25 +249,55 @@ class StatusTest(CoreCase):
         self.write("inbox/main-acme-shop/.drained/b.json", {"unit": "acme-shop-y-20261016-2", "status": "question",
                                                            "at": at(3)})
         self.write("inbox/main-acme-shop/c.json", {"unit": "acme-shop-z-20261016-3", "status": "blocked",
-                                                   "at": at(60 * 25)})                 # expired
+                                                   "at": at(60 * 25)})                 # older than the summary's 24 h
         self.write("inbox/main-acme-shop/d.json", {"unit": "acme-shop-w-20261016-4", "status": "blocked",
                                                    "at": at(40)})
         self.write("inbox/main-acme-shop/.drained/e.json", {"unit": "acme-shop-w-20261016-4", "from": "orche",
                                                            "status": "info", "at": at(20)})   # STOP feedback
         out = self.orche("status", "--project", "acme")[1].splitlines()[1:]
         self.assertEqual([x for x in out if "blocked:" in x], [
-            f"  blocked: {unit} (blocked, since {hhmm(30)}, 30 min) — waiting on the owner; answer in main-acme-shop",
-            f"  blocked: acme-shop-y-20261016-2 (question, since {hhmm(3)}, 3 min) — waiting on the owner; "
-            "answer in main-acme-shop"])
+            f"  blocked: {unit} (blocked, 30 min) waits for Main",
+            "  blocked: acme-shop-y-20261016-2 (question, 3 min) waits for Main",
+            "  blocked: acme-shop-z-20261016-3 (blocked, 1 d 1 h) waits for Main"])
+        self.assertEqual([x for x in self.orche("status")[1].splitlines() if "blocked:" in x], [
+            f"  blocked: {unit} (blocked, 30 min) waits for Main",
+            "  blocked: acme-shop-y-20261016-2 (question, 3 min) waits for Main"])
         row = json.loads(self.orche("--json", "status", "--project", "acme")[1])[0]
-        self.assertEqual([b["unit"] for b in row["blocked"]], [unit, "acme-shop-y-20261016-2"])
+        self.assertEqual([b["unit"] for b in row["blocked"]], [unit, "acme-shop-y-20261016-2", "acme-shop-z-20261016-3"])
         folder = root / ".orche" / "units" / unit                          # an AMEND writes a new BRIEF.md
         folder.mkdir(parents=True)
         (folder / "BRIEF.md").write_text("rev: 2\n")
         later = (NOW - dt.timedelta(minutes=5)).timestamp()
         os.utime(folder / "BRIEF.md", (later, later))
         self.assertEqual([b["unit"] for b in json.loads(self.orche("--json", "status", "--project", "acme")[1])[0]["blocked"]],
-                         ["acme-shop-y-20261016-2"])
+                         ["acme-shop-y-20261016-2", "acme-shop-z-20261016-3"])
+
+    def test_the_detail_view_lists_every_waiting_unit_whatever_its_age(self):
+        """c132: `orche status --project` lists every unit that waits, however old and however many, one line
+        each with its id, who it waits for (the owner for an owner step, else Main), its age and the first line
+        of its owner step or ask; the summary keeps its 24 hours and its cap, and `--json` is in step."""
+        old, new = "acme-shop-old-20261001-1", "acme-shop-new-20261016-2"
+        self.write("inbox/main-acme-shop/a.json", {"unit": old, "status": "question", "summary": "Which rule?\nmore",
+                                                   "at": at(60 * 24 * 15)})
+        self.write("inbox/main-acme-shop/b.json", {"unit": new, "status": "blocked", "summary": "No staging db",
+                                                   "owner": "approve the staging spend", "at": at(30)})
+        for i in range(4):                                       # more than the summary's cap, all old
+            self.write(f"inbox/main-acme-shop/c{i}.json", {"unit": f"acme-shop-q{i}-20261002-{i}", "status": "question",
+                                                           "summary": f"ask {i}", "at": at(60 * 24 * 3)})
+        detail = [x for x in self.orche("status", "--project", "acme")[1].splitlines() if x.startswith("  blocked:")]
+        self.assertEqual(detail, [
+            f"  blocked: {new} (blocked, 30 min) waits for the owner: approve the staging spend; answer in "
+            "main-acme-shop",
+            f"  blocked: {old} (question, 15 d) waits for Main: Which rule?",
+            *[f"  blocked: acme-shop-q{i}-20261002-{i} (question, 3 d) waits for Main: ask {i}" for i in range(4)]])
+        summary = self.orche("status")[1].splitlines()
+        self.assertEqual([x for x in summary if x.startswith("  blocked:")], [detail[0]])
+        [row] = json.loads(self.orche("--json", "status", "--project", "acme")[1])
+        self.assertEqual([(b["unit"], b["waits_for"], b["ask"]) for b in row["blocked"][:2]],
+                         [(new, "owner", "approve the staging spend"), (old, "main", "Which rule?")])
+        self.assertEqual(len(row["blocked"]), 6)
+        rows = json.loads(self.orche("--json", "status")[1])
+        self.assertEqual([b["unit"] for b in rows[0]["blocked"]], [new])
 
 
 class DeptsTest(CoreCase):
@@ -359,11 +390,15 @@ class StatuslineTest(CoreCase):
         self.assertEqual(self.orche("statusline", "--cwd", "/srv/orca/acme-shop"), (0, "", ""))
 
     def test_waiting_spend_and_paused(self):
-        """waiting first (the open ask plus units blocked on the owner), today's spend last (kept from the
-        last transcript read, dropped the next day), PAUSED in place of the counters while a pause holds."""
+        """waiting first (the open ask plus the units blocked on an owner step; a unit that waits for Main is not
+        the owner's), today's spend last (kept from the last transcript read, dropped the next day), PAUSED in place
+        of the counters while a pause holds."""
         from orche import statusline
         from orche.flow import guard, owner
-        self.write("inbox/main-acme-shop/q.json", {"unit": "u9", "status": "question", "at": units.iso(NOW)})
+        self.write("inbox/main-acme-shop/q.json", {"unit": "u9", "status": "question", "owner": "pick the plan",
+                                                   "at": units.iso(NOW)})
+        self.write("inbox/main-acme-shop/m.json", {"unit": "u8", "status": "question", "summary": "which rule?",
+                                                   "at": units.iso(NOW)})   # waits for Main: not counted
         owner.record("acme-shop", "Approve the plan?", kind="decision", source="main", now=NOW)
         statusline.refresh(registry.load(), "acme-shop", spent=4.2)
         cached = self.cached()
@@ -490,6 +525,7 @@ class StatuslineLanguageTest(CoreCase):
     def test_no_prompts_read_the_macos_locale(self):
         from orche import statusline
         self.assertEqual(statusline.cached_language(), "en")                 # nothing cached yet: English
+        self.assertIsNone(statusline.cached_language(default=None))         # Main's role card names none
         inner = shell.RUNNER
         shell.RUNNER = lambda argv, **kw: (shell.Result(0, "ko_KR\n", "", argv) if argv[0] == "defaults"
                                            else inner(argv, **kw))

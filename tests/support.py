@@ -152,6 +152,9 @@ def no_wake(cfg: dict) -> dict:
 
 SCRUBBED_ENV = ("ORCHE_", "ORCA_", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR")
 os.environ["PATH"] = no_claude_dir() + os.pathsep + os.environ.get("PATH", "")
+# No developer's real add-on (ORCHE_HOME/addons, lib/orche/addons.py) ever loads in a test run, child processes
+# included; TempHomeCase sets it again after its scrub, and tests/test_addons.py switches it on with a temp home.
+os.environ.setdefault("ORCHE_ADDONS", "0")
 
 
 class TempHomeCase(unittest.TestCase):
@@ -181,6 +184,7 @@ class TempHomeCase(unittest.TestCase):
         for key in self._saved_env:
             del os.environ[key]
         os.environ["ORCHE_HOME"] = str(self.home)
+        os.environ["ORCHE_ADDONS"] = "0"     # add-ons off; tests/test_addons.py turns them on
         # Claude Code's transcripts (wake resolves a session id there) live in the temp home too.
         os.environ["CLAUDE_CONFIG_DIR"] = str(self.home / "claude")
         from orche import notify, staff

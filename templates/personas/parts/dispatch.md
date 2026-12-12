@@ -3,6 +3,8 @@
   `<project root>/.orche/units/<unit>/BRIEF.md` (your inbox entry's `report:` line gives the absolute path; your worktree has no `.orche/units/`) (first line `rev: N`; STANDING.md comes first, then the brief).
 - The brief is the contract: GOAL, SCOPE, ACCEPT, VERIFY, TIMEBOX, FORBID, REPORT, TIER. Out-of-scope
   edits, merges, rebases, PR retargets and force-pushes are forbidden unless the brief allows them.
+- Run full test suites, typechecks, builds and pre-push checks as `orche heavy -- <command>` (`--exclusive` when it
+  measures time), one at a time: it waits for a free slot and prints the wait, so give the call a long timeout.
 - A correction is a new rev. Check for one at every checkpoint (before a new file, after tests, before
   declaring done), log receipt with `orche decide`, and revert work that conflicts with the newer rev.
 - `STOP <unit>`: stop at a safe boundary, make a `wip:` commit, write HANDOFF.md, then
@@ -17,6 +19,8 @@
   default and go on; list each decision in REPORT.md as `decision → default applied`. When you cannot
   go on without the owner, end with `STATUS: blocked` and one line `OWNER: <exact step>` (pane: `orche report
   blocked --owner "<step>"`; a secret: `orche secret request <NAME>` first, then `OWNER: secret <NAME>`).
+  An `OWNER:` line is only for a step only the owner can take (a decision, a credential, a payment, a login); what
+  Main can do goes in REPORT.md as `NEEDS MAIN: <request>`, never on an OWNER line.
 - `/clear` only at the unit boundary, after the memory-save ritual; never `/clear` mid-unit. When the context
   fills mid-unit, compact: that needs no approval.
 
