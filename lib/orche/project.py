@@ -11,7 +11,7 @@ import datetime as _dt
 import json
 import re
 
-from . import brief, inbox, mask, roster, runs, units
+from . import brief, inbox, mask, reach, roster, runs, units
 from .flow import daily, lineage, owner, usage
 
 MAX_OPEN, MAX_CLOSED, WIDTH = 8, 3, 160
@@ -68,7 +68,8 @@ def blocked(reg, key, now=None, ttl=WAITING_TTL) -> list:
     drained, younger than `ttl`; None: any age) is blocked or question, and no later pointer or BRIEF.md
     revision (an AMEND or STOP files a pointer too) has answered it. `[{unit, status, since, minutes, waits_for,
     ask}]`: `waits_for` is "owner" when the pointer carries an owner step, else "main"; `ask` the first line of
-    the owner step, else of the summary (masked)."""
+    the owner step, else of the summary (masked). A Main that cannot be woken (reach.owner_wait) comes last, as a
+    wait on the owner with status `unreachable`, whatever its age."""
     now = now or units.now()
     try:
         folder = inbox.box(f"main-{key}")
@@ -101,7 +102,8 @@ def blocked(reg, key, now=None, ttl=WAITING_TTL) -> list:
                     "minutes": int((now - t).total_seconds() // 60),
                     "waits_for": "owner" if ptr.get("owner") else "main",
                     "ask": _one(ptr.get("owner") or ptr.get("summary"), ASK_WIDTH)})
-    return out
+    stuck = reach.owner_wait(key, now)
+    return out + ([stuck] if stuck else [])
 
 
 def lineages(reg, key, now=None, ttl=DETAIL_TTL, members=False) -> list:
@@ -264,9 +266,13 @@ def unread_lines(row, hints) -> list:
 
 def blocked_lines(row) -> list:
     """`  blocked: <unit> (<status>, <age>) waits for the owner: <owner step>; answer in main-<p>`, or `... waits
-    for Main[: <ask>]` for a blocked or question report without an owner step."""
+    for Main[: <ask>]` for a blocked or question report without an owner step; an unreachable Main: its line
+    (reach.LINE)."""
     out = []
     for u in row["blocked"]:
+        if u.get("status") == "unreachable":
+            out.append(f"  {u['ask']}")
+            continue
         head = f"  blocked: {u['unit']} ({u['status']}, {daily.age(u['minutes'] * 60)}) "
         if u.get("waits_for") == "owner":
             out.append(f"{head}waits for the owner: {u['ask']}; answer in main-{row['project']}")

@@ -169,7 +169,7 @@ def live_pane(term, title):
     want = orca.normalize_title(title)
     fresh = [t for t in orca.terminals_of(orca.terminal("list", timeout=10))
              if orca.normalize_title(t.get("title")) == want and not (dead and str(t.get("handle") or "") == handle)]
-    return fresh[0] if fresh else None
+    return orca.match_title(fresh, title)
 
 
 def project_pane(key, proj, *, dry_run, switch=True, resume=True) -> tuple:

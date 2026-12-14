@@ -28,14 +28,18 @@ DEFAULTS = {
                "usage_limit": {
                    "patterns": ["usage limit", "rate[ _-]?limit", "\\b429\\b[^\\n]*\\brate",
                                 "\\brate[^\\n]*\\b429\\b", "\\bapi error:?\\s*429\\b", "too many requests",
-                                "(?:\\d+-hour|daily|weekly) limit reached", "hit your (usage )?limit",
+                                "(?:\\d+-hour|daily|weekly) limit reached", "hit your (?:\\w+ )?limit",
                                 "usage quota", "quota exceeded for", "exceeded your (?:current )?quota",
                                 "overloaded", "can't reach the api server", "\\benotfound\\b"],
                    "reset_patterns": [
                        "\\|(?P<epoch>\\d{10})\\b",
                        "resets?\\s+(?:at\\s+)?(?P<iso>\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(?::\\d{2})?"
                        "(?:Z|[+-]\\d{2}:?\\d{2})?)",
-                       "resets?\\s+(?:at\\s+)?(?P<hour>\\d{1,2})(?::(?P<minute>\\d{2}))?\\s*(?P<ampm>am|pm)?",
+                       "resets?\\s+(?:on\\s+)?(?P<month>jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?"
+                       "\\s+(?P<day>\\d{1,2}),?\\s+(?:at\\s+)?(?P<hour>\\d{1,2})(?::(?P<minute>\\d{2}))?\\s*(?P<ampm>am|pm)?"
+                       "(?:\\s*\\((?P<tz>[A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+|UTC)\\))?",
+                       "resets?\\s+(?:at\\s+)?(?P<hour>\\d{1,2})(?::(?P<minute>\\d{2}))?\\s*(?P<ampm>am|pm)?"
+                       "(?:\\s*\\((?P<tz>[A-Za-z_]+(?:/[A-Za-z0-9_+-]+)+|UTC)\\))?",
                        "(?:try again|resets?) in\\s+(?:(?P<days>\\d+)\\s*days?)?\\s*(?:(?P<hours>\\d+)\\s*hours?)?"
                        "\\s*(?:(?P<minutes>\\d+)\\s*min)?",
                        "retry[- ]after[:= ]\\s*(?P<seconds>\\d+)"],

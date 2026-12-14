@@ -136,23 +136,41 @@ def repos_of(result) -> list:
             if isinstance(r, dict)]
 
 
+def live_first(terminals) -> list:
+    """`terminals` with the live ones first (not `disconnected`): those a tab shows before `orphaned` ones, then
+    newest `lastOutputAt` (epoch ms) first; then the disconnected ones in their listed order."""
+    def printed(t):
+        at = t.get("lastOutputAt")
+        return at if isinstance(at, (int, float)) and not isinstance(at, bool) else 0
+    live = [t for t in terminals if not disconnected(t)]
+    live = sorted(live, key=printed, reverse=True)
+    return sorted(live, key=lambda t: t.get("orphaned") is True) + [t for t in terminals if disconnected(t)]
+
+
 def match_title(terminals, title):
-    """First terminal whose normalised title equals the normalised `title`, or None."""
+    """The terminal whose normalised title equals the normalised `title`, or None. Several match (Orca keeps an
+    exited duplicate listed): a live one, newest `lastOutputAt` first; the first match only when none is
+    live (live_first)."""
     want = normalize_title(title)
-    return next((t for t in terminals if normalize_title(t.get("title")) == want), None)
+    found = live_first([t for t in terminals if normalize_title(t.get("title")) == want])
+    return found[0] if found else None
 
 
 def disconnected(term) -> bool:
-    """A listed terminal whose agent is gone: `orca terminal list` keeps it, title and all, as
-    `disconnected` (after claude exited). A terminal that names no connection state is connected."""
+    """A listed terminal whose agent is gone: `orca terminal list` keeps it, title and all, as `connected: false`
+    (after claude exited; `writable` is a copy of `connected`) or a `disconnected` state. `orphaned: true` is not
+    one: Orca sets it for a live process that no tab shows, so treating it as gone would close a working pane
+    (live_first only ranks it after a pane a tab shows). A terminal that names no connection state is
+    connected."""
     if not isinstance(term, dict):
         return False
-    return term.get("connected") is False or any(
-        str(term.get(k) or "").lower() == "disconnected" for k in ("status", "state", "connection"))
+    return term.get("connected") is False or term.get("writable") is False \
+        or any(str(term.get(k) or "").lower() == "disconnected" for k in ("status", "state", "connection"))
 
 
 def find_terminal_by_title(title, *, timeout=20):
-    """First terminal whose title matches `title` (leading glyphs ignored), or None."""
+    """The terminal whose title matches `title` (leading glyphs ignored; a live one first: match_title), or
+    None."""
     return match_title(terminals_of(terminal("list", timeout=timeout)), title)
 
 

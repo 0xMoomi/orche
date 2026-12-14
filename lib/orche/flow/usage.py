@@ -20,6 +20,7 @@ import datetime as _dt
 import fcntl
 import functools
 import re
+import zoneinfo
 
 from .. import config, log, mask, paths, units, util
 
@@ -31,6 +32,7 @@ REPEAT_MAX = 3                       # holds of one unit without a done run betw
 REPEAT_S = 24 * 3600                # a hold this soon after the last one climbs the backoff ladder
 AHEAD = _dt.timedelta(days=8)        # a parsed reset further out than this is not believed
 _warned = set()
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 OUTAGE = re.compile(r"can't reach the api server|\benotfound\b", re.IGNORECASE)   # K5: an outage, not a limit
 
 
@@ -74,8 +76,20 @@ def _num(groups, key):
     return int(v) if isinstance(v, str) and v.isdigit() else None
 
 
+def _zone(name, now):
+    """The zone a reset names (`(Asia/Seoul)`), else `now`'s; None for a name no zone database knows."""
+    if not name:
+        return now.tzinfo
+    try:
+        return zoneinfo.ZoneInfo(name)
+    except (zoneinfo.ZoneInfoNotFoundError, ValueError):
+        return None
+
+
 def _when(g, now):
-    """The time one reset_patterns match names, else None."""
+    """The time one reset_patterns match names, else None. A clock time is read in the zone the text names
+    (`resets 3pm (Asia/Seoul)`), else in local time; with a month and day (`resets Dec 15, 3pm`) that date's,
+    next year's once it passed."""
     if _num(g, "epoch") is not None:
         return _dt.datetime.fromtimestamp(_num(g, "epoch"), _dt.timezone.utc).astimezone(now.tzinfo)
     if _num(g, "seconds") is not None:
@@ -92,9 +106,19 @@ def _when(g, now):
         if not 1 <= hour <= 12:
             return None
         hour = hour % 12 + (12 if ampm == "pm" else 0)
-    if hour > 23 or minute > 59:
+    zone = _zone(g.get("tz"), now)
+    if hour > 23 or minute > 59 or zone is None:
         return None
-    at = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    local = now.astimezone(zone)
+    month = str(g.get("month") or "").lower()[:3]
+    if month in MONTHS:
+        try:
+            at = local.replace(month=MONTHS.index(month) + 1, day=_num(g, "day") or 0, hour=hour, minute=minute,
+                               second=0, microsecond=0)
+            return at if at > now else at.replace(year=at.year + 1)
+        except ValueError:                                         # "Feb 30"
+            return None
+    at = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
     return at if at > now else at + _dt.timedelta(days=1)       # "resets 3pm": the next 15:00
 
 

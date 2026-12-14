@@ -3,6 +3,27 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.23.1 — 2026-12-14
+
+### Fixed
+
+- When several panes share a title, Orche picks a live one instead of the first listed, which could be
+  an exited duplicate: only `connected: false` (or `writable: false`) is disconnected, a pane a tab shows
+  comes before an orphaned one (a live process no tab shows), then the most recent output first.
+- A weekly usage limit (`You've hit your weekly limit · resets 3pm (Asia/Seoul)`) now holds the unit
+  and re-runs it at the reset instead of filing it as failed, so it no longer counts toward the
+  "failed twice in a row" guard. Reset times may name a time zone or a date (`resets Dec 15, 3pm`).
+- The owner's bell rings on Linux too: a Main's terminal named `/dev/pts/<n>` is recorded and rung like
+  macOS `/dev/tty<name>`, where before every notify on Linux ended `reason=no-pane`.
+
+### Changed
+
+- When a Main pane is wider than Orca's view, the log says so (`screen is wider than Orca's view`)
+  instead of "shows no composer". Orche still never types into a screen it cannot read.
+- A Main that fails to be woken three times in a row is logged once as `unreachable` (and `reachable`
+  once it is woken again) and shows on the status card, the status line and the daily brief as a wait
+  on the owner: open its pane in Orca, or restart it; its conversation is kept.
+
 ## 0.23.0 — 2026-12-12
 
 This release folds in what eight projects had to write as standing orders over a month of daily use.

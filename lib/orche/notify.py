@@ -10,8 +10,9 @@ inbox).
 Main's terminal: Claude Code runs its hooks without a controlling terminal, so Main's own hooks
 (roster.note_pane) walk up from the hook's parent to the first process that has one, the `claude` in
 Main's pane (terminal), and record it in `inbox/<main-p>/.pane` {pid, tty, at} (PANE). `ring` writes only
-to a recorded path `/dev/tty<name>` that `ps` still names as that pid's terminal (alive, the same
-terminal), opened O_WRONLY|O_NOCTTY|O_NONBLOCK: never a terminal Main did not record, never a wait.
+to a recorded path `/dev/tty<name>` (macOS) or `/dev/pts/<n>` (Linux) that `ps` still names as that pid's
+terminal (alive, the same terminal), opened O_WRONLY|O_NOCTTY|O_NONBLOCK: never a terminal Main did not
+record, never a wait.
 
 Gated by the top-level config `notify` (default true). Never raises. One events line per try, never text:
 `notify kind=<kind> project=<p> ok=0|1`, plus ` reason=off|no-pane|error` when it did not ring. Callers:
@@ -25,7 +26,7 @@ import time
 from . import config, log, shell, units, util
 
 PANE = ".pane"      # inbox/<main-p>/: {pid, tty, at}: the terminal of Main's `claude` (roster.note_pane)
-TTY = re.compile(r"^/dev/tty[a-z0-9]+$")
+TTY = re.compile(r"^/dev/(?:tty[a-z0-9]+|pts/\d+)$")      # macOS `ttys013`, Linux `pts/3`
 PS_S = 0.5          # a `ps` call, and the whole walk up from a hook, take at most this long
 UP = 8              # processes walked up from a hook's parent at most
 
@@ -61,7 +62,7 @@ PS, BELL = _ps, _bell   # the ps call and the terminal write (seams for tests)
 
 def terminal(pid=None, now=None):
     """{pid, tty, at} of the first process from `pid` (default: this process's parent) up that has a
-    controlling terminal, when that is a /dev/tty<name> path: from a hook, the `claude` whose hook it is.
+    controlling terminal, when that is a TTY path: from a hook, the `claude` whose hook it is.
     None when none is found within UP processes and PS_S, or `ps` cannot say."""
     pid = os.getppid() if pid is None else int(pid)
     end = time.monotonic() + PS_S
@@ -80,7 +81,7 @@ def terminal(pid=None, now=None):
 
 def _pane(project):
     """The terminal path recorded for `project`'s Main (PANE) while `ps` still names it that pid's
-    terminal; None otherwise (no Main, no record, a path that is not /dev/tty<name>, a dead pid)."""
+    terminal; None otherwise (no Main, no record, a path TTY does not match, a dead pid)."""
     from . import inbox, registry, roster
     main = roster.Roster(registry.load()).main(project)
     rec = (util.read_dict(inbox.box(main.session) / PANE) if main is not None else None) or {}

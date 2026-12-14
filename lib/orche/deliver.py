@@ -37,6 +37,9 @@ into a draft or a dialog, and types `[orche] inbox: <unit> rev <N>`; a send into
 busy, accepted without a turn start, is `queued` (not failed). A failed delivery posts an
 urgent `info` to the brief's sender naming the fix. A runner unit is started (`runs.start`) unless
 it runs or already ran.
+
+Each nudge and delivery on a Main counts toward its unreachable record (`_reach`, lib/orche/reach.py); a Main
+screen wider than Orca's view (`_wrapped`) is that record's reason `wrapped`.
 """
 import contextlib
 import datetime as _dt
@@ -45,7 +48,7 @@ import json
 import re
 import time
 
-from . import brief, config, inbox, log, orca, paths, procs, roster, runs, shell, staff, units, util, vendors, watch
+from . import brief, config, inbox, log, orca, paths, procs, reach, roster, runs, shell, staff, units, util, vendors, watch
 
 WAKE_LOCK = ".wake.lock"        # one nudger per session
 DELIVER_LOCK = ".deliver.lock"  # one deliverer per target pane
@@ -74,6 +77,8 @@ ARMED_SLACK_S = 2         # a WATCH record's `at` keeps whole seconds (_armed_be
 # forwarded: a closed or asleep Staff's items went to Main (_staff_closed)
 OK_STATES = ("nudged", "queued", "already-nudged", "nothing-pending", "forwarded")
 FAILED = ("no-pane", "needs-wake", "wake-requested", "dialog", "no-agent", "refused", "nudge-failed", "locked")
+WRAP_ROWS = 8             # the screen's bottom rows _wrapped looks at
+_why = {}                 # session -> why its last `_type` failed, when the state alone does not say (`wrapped`)
 
 
 def wake_wait_s(cfg) -> float:
@@ -183,6 +188,10 @@ def _type(session, text, *, strict, wait_s, still_needed, before_send=None, on_f
             log.log("hooks", f"deliver: terminal read for {session}: {exc}")
             return done("nudge-failed")
         draft = _composer(shown)
+        if draft is None and owner and _wrapped(shown):
+            log.log("hooks", f"deliver: {session} screen is wider than Orca's view (wrapped rows); not typing")
+            _why[session] = "wrapped"
+            return done("nudge-failed")
         if draft is None and owner:
             log.log("hooks", f"deliver: {session} shows no composer (source {shown.get('source')}); not typing")
             return done("nudge-failed")
@@ -317,6 +326,40 @@ def _composer(shown):
             text = "\n".join([row.group(1)] + rows[i + 1:end]).strip()
             return "" if PLACEHOLDER.match(text) else text
     return None
+
+
+def _wrapped(shown) -> bool:
+    """The screen is wider than Orca's view: among the bottom WRAP_ROWS rows of the rendered tail one is
+    `wrapped: true` in `tailRows` (aligned with `tail`) at full width (its text plus `trailingSpaces` as wide as
+    the widest row, give or take one). Claude Code's cursor-relative redraws then overwrite its composer row."""
+    if not isinstance(shown, dict):
+        return False
+    tail, meta = shown.get("tail") or [], shown.get("tailRows") or []
+    if not isinstance(tail, list) or not isinstance(meta, list) or len(tail) != len(meta):
+        return False
+
+    def width(i):
+        m = meta[i] if isinstance(meta[i], dict) else {}
+        spaces = m.get("trailingSpaces")
+        return len(str(tail[i])) + (spaces if isinstance(spaces, int) and not isinstance(spaces, bool) else 0)
+    full = max((width(i) for i in range(len(tail))), default=0)
+    return full > 0 and any(isinstance(meta[i], dict) and meta[i].get("wrapped") is True and width(i) >= full - 1
+                            for i in range(max(0, len(tail) - WRAP_ROWS), len(tail)))
+
+
+def _reach(r, session, state) -> None:
+    """Count `state` toward Main `session`'s unreachable record (reach.record); not a Main: nothing. Never
+    raises."""
+    why = _why.pop(session, None)
+    try:
+        if r is None:
+            from . import registry
+            r = roster.Roster(registry.load())
+        m = r.member(session)
+        if m is not None and m.kind == "main":
+            reach.record(session, state, FAILED, why if state == "nudge-failed" else None)
+    except Exception as exc:  # noqa: BLE001 - the count never fails a wake
+        log.log("hooks", f"deliver: reach {session}: {type(exc).__name__}: {exc}")
 
 
 def _hold(session, term, budget) -> float:
@@ -660,6 +703,7 @@ def nudge(session, unread=False) -> tuple:
         except Exception:  # noqa: BLE001
             pending = 0
         _event(session, state, pending, waited, quiet[0])
+        _reach(None, session, state)
     return (0 if state in OK_STATES else 1), state
 
 
@@ -952,6 +996,7 @@ def deliver_unit(reg, unit, cfg=None, retry=False) -> tuple:
         if reopened:            # deliver.log: the pane was dead and was reopened before the brief was typed
             log.log("deliver", f"deliver unit={unit} rev={b.rev} to={to} state=reopened")
         log.log("events", f"deliver unit={unit} rev={b.rev} to={to} state={state} waited={waited}s")
+        _reach(r, to, state)
     return (1 if state in FAILED or state == "runner-failed" else 0), state
 
 

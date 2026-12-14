@@ -10,8 +10,9 @@ summary, sent_at, last_sent}): the facts since the last brief sent (`last_sent`,
 
 - landed: each PR the merge queue merged, with its unit's one-line result, and units done without a PR;
 - ended without landing: failed and unverified units since then;
-- waiting for the owner: the open ask (flow.owner) and each unit not ended whose newest report carries an
-  owner step, whatever its status, with how long it waited, oldest first; a unit whose newest report is a
+- waiting for the owner: the open ask (flow.owner), each unit not ended whose newest report carries an
+  owner step, whatever its status, and a Main that cannot be woken (reach.owner_wait), with how long it
+  waited, oldest first; a unit whose newest report is a
   question or blocked without an owner step waits for Main and is only counted, in one line ("N units wait
   for Main: orche status --project <p>");
 - held or stalled: units an active usage hold stopped, the heartbeat's repairs on file (reconcile.stalled);
@@ -29,7 +30,7 @@ A brief held past the day is never sent: the next day's covers its window. confi
 import datetime as _dt
 from collections import defaultdict
 
-from .. import config, inbox, log, mask, roster, units, util
+from .. import config, inbox, log, mask, reach, roster, units, util
 from . import guard, lineage, owner, usage
 
 STATE, REPORT = "daily.json", "REPORT.md"
@@ -158,6 +159,9 @@ def facts(reg, key, now, since) -> dict:
     if asked is not None:
         waits = [w for w in waits if w[1] != a.get("unit")]
         waits.append((asked, a.get("unit") or "", f"OWNER: {_one(a.get('text'), owner.ASK_MAX)}"))
+    stuck = reach.owner_wait(key, now)
+    if stuck is not None:
+        waits.append((now - _dt.timedelta(minutes=stuck["minutes"]), stuck["unit"], stuck["ask"]))
     waiting = [f"  - waiting {age((now - t).total_seconds())}: {text}" for t, _u, text in sorted(waits, key=lambda w: w[0])]
     held = []
     for hold in usage.holds():

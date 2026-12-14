@@ -237,14 +237,19 @@ class Action:
 
 
 def panes(now_s=None, mark_ok=True):
-    """{normalised title: terminal} from one `terminal list`, or None when Orca is unreachable
+    """{normalised title: terminal} from one `terminal list` (several panes of one title: a live one, as
+    orca.match_title picks it, the others under its `twins`), or None when Orca is unreachable
     (logged as `reconcile orca-unreachable` at most hourly)."""
     try:
-        out = {}
+        groups = {}
         for t in orca.terminals_of(orca.terminal("list", timeout=10)):
-            first = out.setdefault(orca.normalize_title(t.get("title")), t)
-            if first is not t:
-                first.setdefault("twins", []).append(t)
+            groups.setdefault(orca.normalize_title(t.get("title")), []).append(t)
+        out = {}
+        for title, found in groups.items():
+            first, *twins = orca.live_first(found)     # a live pane stands for its title (orca.match_title)
+            if twins:
+                first["twins"] = twins
+            out[title] = first
         return out
     except orca.OrcaError as exc:
         mark = folder() / ".orca-unreachable"

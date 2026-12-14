@@ -237,6 +237,50 @@ class HeldRunTest(RunnerCase):
         self.assertIsNone(usage.read("claude"))
 
 
+WEEKLY = "You've hit your weekly limit · resets 3pm (Asia/Seoul)"   # a weekly limit run's text, as the host showed it
+
+
+class WeeklyLimitTest(unittest.TestCase):
+    """c133: the weekly limit wording holds the unit (it was filed `failed`) and its reset parses."""
+
+    def test_the_weekly_limit_text_is_a_limit_and_its_reset_is_3pm_in_the_named_zone(self):
+        seoul = dt.timezone(dt.timedelta(hours=9))
+        self.assertTrue(usage.is_limit(WEEKLY, {}))
+        self.assertEqual(usage.detect(WEEKLY, "claude", {}, T0, step=0),
+                         (dt.datetime(2026, 10, 24, 15, 0, tzinfo=seoul), "reset"))
+        utc = T0.astimezone(dt.timezone.utc)                         # a host on UTC reads the same 15:00 Seoul
+        self.assertEqual(usage.detect(WEEKLY, "claude", {}, utc, step=0)[0],
+                         dt.datetime(2026, 10, 24, 15, 0, tzinfo=seoul))
+
+    def test_other_reset_forms(self):
+        self.assertEqual(usage.detect("You've hit your limit · resets 3:30pm", "claude", {}, T0, step=0),
+                         (T0.replace(hour=15, minute=30), "reset"))
+        self.assertEqual(usage.detect("You've hit your weekly limit · resets Oct 26, 3pm", "claude", {}, T0,
+                                      step=0), (T0.replace(day=26, hour=15), "reset"))
+        self.assertEqual(usage.detect("hit your weekly limit · resets Oct 20, 3pm", "claude", {}, T0, step=0),
+                         (T0 + 5 * MIN, "backoff"))                  # next year's Oct 20 is past AHEAD
+        self.assertEqual(usage.detect("hit your weekly limit · resets 3pm (Nowhere/City)", "claude", {}, T0,
+                                      step=0), (T0 + 5 * MIN, "backoff"))
+
+    def test_hit_your_word_limit_is_one_word_only(self):
+        self.assertTrue(usage.is_limit("You've hit your daily limit", {}))
+        self.assertFalse(usage.is_limit("the test hit your own rate of three limit checks", {}))
+
+
+class WeeklyHeldRunTest(RunnerCase):
+    def test_a_weekly_limit_run_is_held_not_failed_and_g2_never_counts_it(self):
+        from orche.flow import guard
+        self.reply(WEEKLY, is_error=True, code=1, cost=0)
+        unit = self.brief()
+        self.assertEqual(self.orche("run", unit)[0], 0)
+        rec = self.run_record(unit)
+        self.assertEqual((rec["status"], rec["stop_reason"]), ("info", "usage_limit"))
+        [ptr] = self.pointers("main-acme")
+        self.assertEqual(ptr["status"], "info")
+        self.assertNotIn(ptr["status"], guard.FAILING)
+        self.assertEqual(usage.read("claude")["source"], "reset")
+
+
 class QuotaPatternTest(unittest.TestCase):
     def test_a_disc_quota_error_never_holds_and_the_vendor_quota_texts_still_do(self):
         """macOS EDQUOT ("Disc quota exceeded") is a disk error, not a usage limit."""

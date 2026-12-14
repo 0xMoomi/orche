@@ -284,9 +284,11 @@ class BellTest(support.TempHomeCase):
         return path.read_text() if path.exists() else ""
 
     def test_the_walk_stops_at_the_first_process_with_a_terminal(self):
-        self.table = {300: (200, ""), 200: (100, ""), 100: (1, "/dev/ttys013"), 7: (1, "/dev/pts/3")}
+        self.table = {300: (200, ""), 200: (100, ""), 100: (1, "/dev/ttys013"), 7: (1, "/dev/pts/3"),
+                      8: (1, "/dev/console")}
         self.assertEqual(notify.terminal(300, now=T0), {"pid": 100, "tty": "/dev/ttys013", "at": T0.isoformat()})
-        self.assertIsNone(notify.terminal(7))                     # a terminal, but not /dev/tty<name>
+        self.assertEqual(notify.terminal(7, now=T0), {"pid": 7, "tty": "/dev/pts/3", "at": T0.isoformat()})   # Linux
+        self.assertIsNone(notify.terminal(8))                     # a terminal, but not a pane's
         self.assertIsNone(notify.terminal(55))                    # ps cannot say
         self.table = {i: (i + 1, "") for i in range(2, 20)}
         self.assertIsNone(notify.terminal(2))                     # none within UP processes
@@ -325,6 +327,7 @@ class BellTest(support.TempHomeCase):
                  "another terminal now": {"pid": 4242, "tty": "/dev/ttys014"},
                  "not a tty path": {"pid": 4242, "tty": "/dev/disk0"},
                  "a path out of /dev": {"pid": 4242, "tty": "/dev/ttys013/../../tmp/x"},
+                 "a path out of /dev/pts": {"pid": 4242, "tty": "/dev/pts/3/../../../tmp/x"},
                  "a pid that is not a number": {"pid": "4242", "tty": "/dev/ttys013"},
                  "a pid that is a bool": {"pid": True, "tty": "/dev/ttys013"}}
         self.table = {4242: (1, "/dev/ttys013"), 1: (0, "/dev/ttys013")}

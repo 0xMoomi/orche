@@ -1281,3 +1281,151 @@ class CliTest(NudgeCase):
         self.assertEqual((code, out), (2, ""))
         self.assertIn("unsafe session name", err)
         self.assertEqual(self.orca_calls(), [])
+
+
+WIDE = ["✻ Worked for 1m 39s · done 11:19 AM" + " " * 44 + "✔ Update installed · Restart to",
+        "─" * 114 + " main-",
+        "─" * 120,
+        "──⏵⏵ auto mode on (shift+tab to cycle)"]
+
+
+def wide_screen(wrapped=True):
+    """A `terminal read --screen` of a pane wider than Orca's 120-column view: the bottom rows wrapped at full width,
+    the composer row overwritten (c133)."""
+    rows = [{"wrapped": wrapped, "trailingSpaces": 0}] * 3 + [{"wrapped": wrapped, "trailingSpaces": 82}]
+    return {"terminal": {"handle": "t-main", "status": "running", "source": "screen", "tail": WIDE, "tailRows": rows}}
+
+
+class LivenessTest(unittest.TestCase):
+    """c133: a pane listed not writable is disconnected, an orphaned one is live; a title several panes share names a
+    live one, a pane a tab shows before an orphaned one."""
+
+    def test_unwritable_is_disconnected_and_orphaned_is_live(self):
+        self.assertTrue(orca.disconnected({"connected": False, "writable": False}))
+        self.assertTrue(orca.disconnected({"writable": False}))
+        self.assertFalse(orca.disconnected({"connected": True, "writable": True, "orphaned": True}))
+        self.assertFalse(orca.disconnected({"connected": True, "orphaned": False, "writable": True}))
+        self.assertFalse(orca.disconnected({"handle": "t"}))
+
+    def test_a_shared_title_names_the_live_pane_newest_output_first(self):
+        terms = [{"handle": "old", "title": "main-acme", "connected": False, "lastOutputAt": 900},
+                 {"handle": "a", "title": "✳ main-acme", "connected": True, "lastOutputAt": 100},
+                 {"handle": "b", "title": "main-acme", "connected": True, "lastOutputAt": 200},
+                 {"handle": "x", "title": "div-acme-build"}]
+        self.assertEqual(orca.match_title(terms, "main-acme")["handle"], "b")
+        dead = [dict(t, connected=False) for t in terms[:3]]
+        self.assertEqual(orca.match_title(dead, "main-acme")["handle"], "old")    # none live: the first match
+        self.assertIsNone(orca.match_title(terms, "main-other"))
+
+    def test_a_pane_a_tab_shows_wins_over_an_orphaned_one_with_newer_output(self):
+        terms = [{"handle": "orphan", "title": "main-acme", "connected": True, "orphaned": True, "lastOutputAt": 900},
+                 {"handle": "shown", "title": "main-acme", "connected": True, "orphaned": False, "lastOutputAt": 100}]
+        self.assertEqual(orca.match_title(terms, "main-acme")["handle"], "shown")
+        self.assertEqual(orca.match_title(terms[:1], "main-acme")["handle"], "orphan")    # alone: still returned
+        dead = [dict(terms[1], connected=False, writable=False), terms[0]]
+        self.assertEqual(orca.match_title(dead, "main-acme")["handle"], "orphan")       # live beats disconnected
+
+    def test_reconcile_panes_keep_the_live_pane_first(self):
+        from orche import reconcile
+        listed = {"terminals": [{"handle": "old", "title": "main-acme", "orphaned": True},
+                                {"handle": "new", "title": "main-acme", "connected": True}]}
+        with mock.patch.object(orca, "terminal", return_value=listed):
+            terms = reconcile.panes()
+        self.assertEqual(terms["main-acme"]["handle"], "new")
+        self.assertEqual([t["handle"] for t in terms["main-acme"]["twins"]], ["old"])
+        self.assertFalse(orca.disconnected(terms["main-acme"]))
+
+
+class WrappedScreenTest(NudgeCase):
+    def test_a_wider_screen_is_named_and_never_typed_into(self):
+        self.report()
+        self.canned(terminal_read=wide_screen())
+        self.assertEqual(self.nudge(), (1, "nudge-failed"))
+        self.assertEqual(self.sends(), [])
+        self.assertIn("deliver: main-acme screen is wider than Orca's view (wrapped rows); not typing",
+                      self.hooks_log())
+        self.assertNotIn("shows no composer", self.hooks_log())
+
+    def test_unwrapped_rows_keep_the_generic_reason(self):
+        self.report()
+        self.canned(terminal_read=wide_screen(wrapped=False))
+        self.assertEqual(self.nudge(), (1, "nudge-failed"))
+        self.assertIn("deliver: main-acme shows no composer (source screen); not typing", self.hooks_log())
+
+    def test_the_wrapped_test(self):
+        shown = wide_screen()["terminal"]
+        self.assertTrue(deliver._wrapped(shown))
+        self.assertFalse(deliver._wrapped(screen()["terminal"]))
+        self.assertFalse(deliver._wrapped({**shown, "tailRows": shown["tailRows"][1:]}))     # misaligned: unknown
+        short = {**shown, "tail": ["● Done.", RULE, "❯", RULE] + ["x"] * 8,
+                 "tailRows": [{"wrapped": True}] * 4 + [{"wrapped": False}] * 8}
+        self.assertFalse(deliver._wrapped(short))           # a wrapped row above the bottom region
+
+
+class UnreachableTest(NudgeCase):
+    """c133: the 3rd failed wake in a row of a Main logs `unreachable` once and shows it as an owner wait; the next
+    wake that lands logs `reachable` and clears it."""
+
+    def fail_wakes(self, n, read=None):
+        self.canned(terminal_read=read or wide_screen())
+        for _ in range(n):
+            self.report()
+            self.assertEqual(self.nudge()[1], "nudge-failed")
+
+    def lines(self, word):
+        return [ln.split("\t")[-1] for ln in self.events().splitlines()
+                if ln.split("\t")[-1].startswith(f"{word} session=")]
+
+    def test_three_failures_log_once_show_an_owner_wait_and_a_landed_wake_clears_it(self):
+        from orche import project, staff, statusline
+        self.fail_wakes(2)
+        self.assertEqual(self.lines("unreachable"), [])
+        self.assertEqual(project.blocked(registry.load(), "acme"), [])
+        self.fail_wakes(2)
+        [line] = self.lines("unreachable")                 # the 4th failure logs nothing more
+        self.assertRegex(line, r"unreachable session=main-acme fails=3 since=\S+T\S+ reason=wrapped$")
+        reg = registry.load()
+        [wait] = project.blocked(reg, "acme")
+        self.assertEqual((wait["waits_for"], wait["status"]), ("owner", "unreachable"))
+        self.assertRegex(wait["ask"], r"^Main main-acme cannot be woken since \d\d:\d\d \(wrapped\): open its pane in "
+                                      r"Orca, or restart it \(its conversation is kept\)\.$")
+        card = project.card_text(project.card(reg, "acme"))
+        self.assertIn("NEEDS YOU (1)\n  Main main-acme cannot be woken since", card)
+        self.assertEqual(statusline.waiting(reg, "acme")[0], 1)
+        self.assertIn("needs you 1", staff.card_line(reg, "acme"))
+        self.canned()
+        self.report()
+        self.assertEqual(self.nudge(), (0, "nudged"))
+        self.assertEqual(self.lines("reachable"), ["reachable session=main-acme"])
+        self.assertEqual(project.blocked(registry.load(), "acme"), [])
+        self.assertFalse((inbox.box("main-acme") / ".unreachable").exists())
+
+    def test_a_success_between_failures_starts_the_count_again_and_logs_nothing(self):
+        self.fail_wakes(2)
+        self.canned()
+        self.report()
+        self.assertEqual(self.nudge(), (0, "nudged"))
+        self.marker().unlink(missing_ok=True)
+        self.fail_wakes(2, read={"terminal": {"handle": "t-main", "source": "screen", "tail": ["● Done."]}})
+        self.assertEqual(self.lines("unreachable") + self.lines("reachable"), [])
+
+    def test_a_division_is_never_counted(self):
+        self.canned(terminal_list={"terminals": []})
+        for _ in range(3):
+            inbox.write(inbox.make("acme-n-20261021-1", "main-acme", "div-acme-build", "info", via="runner",
+                                   urgent=True, summary="note"))
+            self.assertEqual(self.nudge("div-acme-build")[1], "no-pane")
+        self.assertEqual(self.lines("unreachable"), [])
+        self.assertFalse((inbox.box("div-acme-build") / ".unreachable").exists())
+
+    def test_the_daily_brief_lists_it_as_waiting_for_the_owner(self):
+        from orche.flow import daily
+        self.fail_wakes(3)
+        f = daily.facts(registry.load(), "acme", util_now(), util_now())
+        self.assertEqual(len(f["waiting"]), 1)
+        self.assertIn("Main main-acme cannot be woken since", f["waiting"][0])
+
+
+def util_now():
+    from orche import units
+    return units.now()
