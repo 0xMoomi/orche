@@ -3,6 +3,15 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.24.1 — 2026-12-17
+
+### Changed
+
+- Main no longer runs heavy work in its own subagent (a Fable or Mythos model, effort high or above, an
+  execution or deep-reasoning agent). Such a subagent held Main's turn for many minutes while the owner's
+  next request waited; the gate now points Main to `orche dispatch` with the model as `MODEL`, where the
+  unit runs it with no limits. Quick lookups keep their subagents.
+
 ## 0.24.0 — 2026-12-17
 
 ### Changed

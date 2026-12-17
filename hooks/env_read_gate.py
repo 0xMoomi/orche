@@ -15,7 +15,10 @@ A fourth rule keeps Main's turns few: for Main (ORCHE_SESSION `main-<project>`) 
 a Bash, Agent or Task call with `run_in_background: true`, and a foreground Bash wait loop (`sleep`
 in a `while`/`until`/`for` loop, `gh pr checks --watch`, `gh run watch`) are refused. Each finished
 background task starts a Main turn that re-reads the whole context, while units report and the
-merge queue lands or fails into Main's inbox and Orche wakes Main once per lineage.
+merge queue lands or fails into Main's inbox and Orche wakes Main once per lineage. Main's own
+foreground subagent is refused for heavy work too (a Fable or Mythos model, effort high or above, an
+execution or deep-reasoning agent): it would hold Main's turn while the owner's next request waits, so
+that work goes to a unit with the model as MODEL in the brief. Quick lookups keep every other subagent.
 
 A fifth rule keeps the CEO Staff read-only: for ORCHE_SESSION `staff-<project>` a Bash command that runs
 `orche dispatch`, a queue action, an HR change, `git commit|push` or `gh pr merge|create` is refused
@@ -47,6 +50,12 @@ TRANSCRIPT = re.compile(r"/(?:\.claude/projects|claude-profiles)/\S*\.jsonl")
 WAIT_REASON = ("[orche] Main does not wait or watch: units report and the merge queue lands or fails into your "
                "inbox, and Orche wakes you once per lineage. Dispatch the work (orche dispatch), ask a project "
                "(orche ask), or end the turn.")
+HEAVY_REASON = ("[orche] Main stays free for the owner's next request: heavy work (a Fable or Mythos model, effort "
+                "high or above, an execution or deep-reasoning agent) goes to a unit by orche dispatch, with the "
+                "model as MODEL in the brief, where it runs without limits. Main's own subagents are quick lookups.")
+HEAVY_AGENTS = ("deep-reasoner", "exec", "fork")
+HEAVY_MODEL = re.compile(r"fable|mythos", re.IGNORECASE)
+HEAVY_EFFORT = ("high", "xhigh", "max")
 _WORD = r"(?:^|[;&|(){}\n]|\bdo|\bthen|\belse)\s*"   # a command word's start
 LOOP = re.compile(_WORD + r"(?:while|until|for)\b")
 SLEEP = re.compile(_WORD + r"sleep\b")
@@ -92,6 +101,20 @@ def wait_reason(tool, tool_input, session):
     return None
 
 
+def heavy_reason(tool, tool_input, session):
+    """HEAVY_REASON when Main (`main-<project>`) would run heavy work in its own foreground subagent: a Fable or
+    Mythos model, effort high or above, or an execution or deep-reasoning agent type; None for every other
+    call and every other session."""
+    if tool not in ("Agent", "Task") or not str(session or "").startswith("main-"):
+        return None
+    kind = str(tool_input.get("subagent_type") or "")
+    if (HEAVY_MODEL.search(str(tool_input.get("model") or ""))
+            or str(tool_input.get("effort") or "").lower() in HEAVY_EFFORT
+            or kind in HEAVY_AGENTS or kind.startswith("codex:")):
+        return HEAVY_REASON
+    return None
+
+
 def staff_reason(tool, tool_input, session):
     """staff.DENY when a CEO Staff's (`staff-<project>`) Bash command would change something; None for every
     other session."""
@@ -121,6 +144,7 @@ def main():
         reason = (jevgate.reason(tool, tool_input) or envgate.reason(tool, tool_input)
                   or transcript_reason(tool, tool_input)
                   or wait_reason(tool, tool_input, os.environ.get("ORCHE_SESSION"))
+                  or heavy_reason(tool, tool_input, os.environ.get("ORCHE_SESSION"))
                   or staff_reason(tool, tool_input, os.environ.get("ORCHE_SESSION")))
         if reason is None:
             return 0

@@ -1580,6 +1580,46 @@ class EnvReadGateTest(HookCase):
                   if "gate=env_read" in x and "tool=Monitor" in x and "session=main-acme" in x]
         self.assertIn("what=[orche] Main does not wait or watch", line)
 
+    def test_main_keeps_heavy_work_out_of_its_own_subagents(self):
+        """c135: for Main, a foreground subagent with a Fable or Mythos model, effort high or above, or an execution
+        or deep-reasoning agent type is refused toward orche dispatch with MODEL; quick lookups and every other
+        session keep their subagents."""
+        def decide(tool, tool_input, **env):
+            res = self.run_hook("env_read_gate.py", self.payload("pretool_read.json", tool_name=tool,
+                                                                 tool_input=tool_input), **env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            if not res.stdout:
+                return "silent"
+            reason = json.loads(res.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+            self.assertTrue(reason.startswith("[orche] Main stays free for the owner's next request: "), reason)
+            self.assertIn("orche dispatch", reason)
+            self.assertIn("MODEL", reason)
+            return "deny"
+        heavy = [("Agent", {"prompt": "Helper review and C30 rebalance", "model": "fable"}),
+                 ("Agent", {"prompt": "x", "model": "claude-fable-5-2"}),
+                 ("Task", {"prompt": "x", "model": "claude-mythos-5-2"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "Explore", "effort": "xhigh"}),
+                 ("Agent", {"prompt": "x", "effort": "high"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "deep-reasoner"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "exec", "model": "opus"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "fork"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "codex:codex-rescue"})]
+        for tool, tool_input in heavy:
+            self.assertEqual(decide(tool, tool_input, ORCHE_SESSION="main-acme"), "deny", (tool, tool_input))
+            self.assertEqual(decide(tool, tool_input, ORCHE_SESSION="div-acme-build"), "silent", (tool, tool_input))
+            self.assertEqual(decide(tool, tool_input), "silent", (tool, tool_input))
+        quick = [("Agent", {"prompt": "find the config loader"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "Explore", "model": "sonnet"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "general-purpose", "model": "opus", "effort": "low"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "runner"}),
+                 ("Agent", {"prompt": "x", "subagent_type": "web-fetch"})]
+        for tool, tool_input in quick:
+            self.assertEqual(decide(tool, tool_input, ORCHE_SESSION="main-acme"), "silent", (tool, tool_input))
+        lines = [x for x in (self.home / "logs" / "events.log").read_text().splitlines()
+                 if "gate=env_read" in x and "session=main-acme" in x and "Main stays free" in x]
+        self.assertTrue(lines)
+        self.assertIn("tool=Agent", lines[0])
+
     def test_fixture_payloads(self):
         for name in ("pretool_read.json", "pretool_bash.json"):
             res = self.run_hook("env_read_gate.py", self.payload(name))

@@ -421,6 +421,8 @@ R-DRAIN-1: Main MUST NOT read diffs. If review is needed, Main creates a verific
 
 R-DRAIN-2: Main MUST NOT poll, watch or wait in the background: results reach it only through the inbox and the lineage close. Main's pane runs with `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so its subagents and shells finish inside the turn, and the env-read gate refuses Main the Monitor tool, a Bash, Agent or Task call with `run_in_background: true`, and a foreground Bash wait loop (`sleep` in a `while`/`until`/`for` loop, `gh pr checks --watch`, `gh run watch`). Each finished background task would start a Main turn that re-reads the whole context.
 
+R-DRAIN-2a: Main keeps heavy work out of its own subagents, so its turn ends and the owner's next request is read at once. The env-read gate refuses Main an Agent or Task call whose `model` names Fable or Mythos, whose `effort` is high, xhigh or max, or whose `subagent_type` is `deep-reasoner`, `exec`, `fork` or a `codex:` agent, and its reason points to `orche dispatch` with the model as `MODEL`, where the unit runs it without limits. Every other subagent (a quick lookup) and every other session are unaffected.
+
 Division head panes (`div-<project>-<division>`) also run with `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so a head's subagents and shells finish inside its turn instead of each starting a new head turn; the env-read gate does not change for heads, and feature panes keep background tasks.
 
 Every Orche pane (Main, division heads, feature panes) runs with `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`, so a pane that wakes after more than five idle minutes on usage credits reads a warm prompt cache instead of rewriting its whole context; headless runs have no idle gap and do not get it.

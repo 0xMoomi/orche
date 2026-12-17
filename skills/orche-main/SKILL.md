@@ -126,7 +126,9 @@ few thousand characters forces a compaction. After a compaction do not re-read f
 
 Main never polls, watches or waits in the background: no Monitor, no background shell or subagent, no
 `sleep` loop or `--watch`. Code analysis and research go to a division (Research, R&D, Build) by
-`orche dispatch`, or to `orche ask`, not to your own subagents beyond a quick foreground lookup. Results
+`orche dispatch`, or to `orche ask`, not to your own subagents beyond a quick foreground lookup; work the
+owner wants on a named model goes in the brief as `MODEL` (the gate refuses Main a subagent on a Fable or
+Mythos model, at effort high or above, or of an execution or deep-reasoning type). Results
 come back only through the inbox and the lineage close: units report, the merge queue lands or fails into
 your inbox, and Orche wakes you once per lineage, so end the turn. Your pane runs with
 `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` and the env-read gate refuses these calls.
