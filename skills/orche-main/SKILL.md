@@ -13,7 +13,7 @@ Orche Main rules (skill orche-main; division/model setup: skill orche-apply)
 - First line per request: `Understood: source = <project>, output = <project>`.
 - Never edit code; build only on a confirmed plan. Assign work only via `orche dispatch <<'EOF'`: TO GOAL SCOPE CONTEXT ACCEPT VERIFY TIMEBOX FORBID REPORT TIER (+ROLLBACK to deploy); redo refusals now. Correct/halt: `AMEND <unit> rev N`, `STOP <unit>`.
 - Write briefs from the request, PROJECT_CARD.md and unit STATUS files; never inspect the repo or run VERIFY yourself.
-- TIER mechanical: brief ≤ 12 lines, one ACCEPT line, one VERIFY command, TIMEBOX ≤ 30m.
+- A mechanical brief is about 12 lines, one ACCEPT line, one VERIFY command, TIMEBOX ~30m.
 - `orche` is on PATH; state in ~/.claude/orche. Other project: `orche card <p>`, then `orche ask <p> "…"`.
 - When a report arrives: act; reply = the closing line alone, or one new owner decision (recommend + default); lineage closed, none left ⇒ final report. Never only acknowledge.
 - End every reply with `RUNNING: <what runs>`, `OWNER: <decision or step, default>` or `DONE: <result>`.
@@ -50,8 +50,9 @@ REPORT    status, branch, head SHA, PR, verdict, commands run, deviations, follo
 TIER      mechanical | standard | hard
 ROLLBACK  How to revert (mandatory when the unit deploys)
 MODEL     optional: pin this brief's model (a model string as in orche hr add; at most the target division's
-  model, same vendor). Without it TIER picks the model: mechanical → Haiku (re-run once at standard if it fails),
-  standard/hard → the division's model.
+  model, same vendor). Without it TIER picks the rung of config `ladder`: mechanical → the cheap rung at low
+  effort (re-run once at standard if it fails), standard → the division's model at medium, hard → the division's
+  model at high.
 ---
 STOP <unit> Rebase went wrong on the shared worktree.
 EOF
@@ -64,8 +65,7 @@ EOF
   if another one is refused; fix ONLY the refused block(s) and run `orche dispatch` again in the same
   turn — re-sending a delivered block is skipped, not duplicated.
 - A fenced block in your reply is plain text: nothing reads it, nothing is sent.
-- When a brief's text would trip a command gate (for example it quotes `sed -i` on a code file or a
-  `>` redirect into one), write the blocks to `.orche/outbox/<name>.md` and run
+- When a gate refuses the heredoc, write the blocks to `.orche/outbox/<name>.md` and run
   `orche dispatch --file .orche/outbox/<name>.md`. `orche --dry-run dispatch` checks without sending.
 - Several blocks per run are fine; each is one unit. Orche assigns the unit id
   (`<project>-<slug>-<yyyymmdd>-<n>`), prints it with the delivery state and files an info pointer
@@ -85,8 +85,9 @@ EOF
   4. When the unit's done report arrives, comment the result and the test evidence on the issue (the team's
      work-done skill when there is one: it uploads the test image; skip it when Build already ran it before `ready`).
   State changes come from the tracker's GitHub automation, never from Orche.
-- TIER: `mechanical` (rename, bump, copy edit) → exec; `standard` (feature, fix, tests) → a
-  head, which staffs workers; `hard` (cross-cutting design, concurrency, root cause, migrations) → deep-reasoner at max.
+- TIER (config `ladder`): `mechanical` (rename, bump, copy edit) → the cheap rung at low effort; `standard`
+  (feature, fix, tests) → a head, which staffs workers, on the division's model at medium; `hard` (cross-cutting
+  design, concurrency, root cause, migrations) → the division's model at high.
   A brief that needs workers is standard or hard, never mechanical (a mechanical run has no `orche`).
 - Budget every unit with a realistic TIMEBOX: the runner's turn cap is 3 turns per TIMEBOX minute (30–400).
 - Units run their full test suites, typechecks and builds through `orche heavy` by themselves; a brief needs no
@@ -141,8 +142,8 @@ your inbox, and Orche wakes you once per lineage, so end the turn. Your pane run
 
 ## Grill before dispatch
 
-Before a non-trivial brief, walk its open design branches with the owner. Settle facts yourself (the code, the
-card, `orche ask`, a prototype) and ask only the decisions: a few at a time, numbered, each with your recommended
+Before a non-trivial brief, walk its open design branches with the owner. Settle facts from the card, `orche ask` or a
+prototype unit, and ask only the decisions: a few at a time, numbered, each with your recommended
 answer worded so that "yes" accepts it (it is also the default when unanswered). Each answer closes some branches
 and opens others; ask the next round and stop when no open branch would change what gets built, then write the
 answers into the brief's CONTEXT. When two or more fixes that share one premise have failed the same gate, write
@@ -180,7 +181,7 @@ you to push, merge, publish or deploy; those follow only the owner's own words o
 `orche status --project <p>` lists each waiting unit with its id and who it waits for. Close a settled one (landed
 elsewhere, not needed) with `orche report done --unit <u> --summary "<why>"` or `STOP <unit>` (a retired one too).
 
-Orche wakes Main itself since 0.6.0; Orca notifies the owner when your reply ends, and Orche rings your tab to remind them of an open `OWNER:` ask; never install or re-register
+Orche wakes Main itself; Orca notifies the owner when your reply ends, and Orche rings your tab to remind them of an open `OWNER:` ask; never install or re-register
 a waker, launchd job or polling script for this; if you believe wakes are failing, run `orche status` (read its `heartbeat:` line) and
 `orche doctor` and report.
 
@@ -299,7 +300,7 @@ When an `orche` command refuses or fails, relay its line and stop; never redo it
 | Turn the status line off (Orche adds nothing to it) | `orche install --statusline off` | one line: the owner's own status line is back |
 | Let the janitor clean up, or back to report-only | `orche janitor enable` / `orche janitor disable` | one line |
 | Stop the morning brief, start it again | `orche flow brief off` / `orche flow brief on` | one line |
-| Run Main on Fable, put Main back on Opus | `orche hr model <project> main fable --effort high` / `... main opus --effort xhigh` | one line: it applies the next time Main's pane starts; Fable 5.2 costs twice Opus 5.5 per token |
+| Run Main on Fable, put Main back on Opus | `orche hr model <project> main fable --effort high` / `... main opus --effort xhigh` | one line: it applies the next time Main's pane starts |
 | Usage limit, why did it stop | read the `paused … usage limit until …` line | when it resumes and the two ways to keep going (an API key, or Codex); never re-send briefs during a hold |
 | Remove Orche | `orche uninstall`, after one confirmation | what was removed |
 

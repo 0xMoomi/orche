@@ -268,8 +268,9 @@ class Reviewer(BuildReviewCase):
         self.assertIsInstance(call, headless.Call)
         self.assertEqual(call.context, "sealed")
         self.assertNotIn("Write", call.allowed or ())
-        for n in range(1, 9):
-            self.assertIn(f"{n}.", prompt)
+        for n in (1, 2, 5):
+            self.assertIn(f"\n{n}. ", prompt)
+        self.assertIn("Orche checked 3 (scope), 4 ([skip ci]), 6 (overlap), 7 (risk) and 8 (size)", prompt)
         self.assertIn("VERDICT:", prompt)
 
     def test_no_secret_reaches_the_reviewer(self):

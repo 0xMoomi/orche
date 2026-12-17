@@ -2186,7 +2186,7 @@ class ModelsTest(HrCase):
         code, _, err = self.orche("feat", "new", "acme-shop", "checkout", "--scope", "src/c/**", "--reason", "r")
         self.assertEqual(code, 0, err)
         self.assertIn("model: sonnet\n", (Path(self.root) / ".claude" / "agents" / "feat-acme-shop-checkout.md").read_text())
-        self.assertTrue(self.persona("feat-acme-shop-checkout").endswith("high\n"))
+        self.assertTrue(self.persona("feat-acme-shop-checkout").endswith("medium\n"))
         build = Path(self.root) / ".claude" / "agents" / "div-acme-shop-build.md"
         build.write_text("old\n")
         hr.refresh_project(registry.load(), "acme-shop", root=self.root, ts="T1")

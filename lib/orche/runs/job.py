@@ -22,13 +22,15 @@ A completion claim (`STATUS: done` or `release-ready`, SPEC §14.11) from a ledg
 (the Build division, feature agents) is filed as `done` only when donegate.after_run finds
 nothing missing: a new commit that keeps the pre-run HEAD as an ancestor, a clean tree, and the
 ledger row (release-ready: >= unit-test-verified from a verifier other than the target); a Build
-unit whose HEAD is still the pre-run HEAD needs only a clean tree.
+unit whose HEAD is still the pre-run HEAD needs only a clean tree. Then, on a new commit, Orche runs the
+brief's VERIFY itself (verify.py: the queue's tracked-script steps, a heavy slot); a red step is a gap.
 Otherwise it is `info` "unverified: … (<reason>)". From any other target it is filed as `done`,
 as `orche report done` would.
 
 A Claude attempt that ended normally but unverified (no STATUS line, or a done-gate gap) gets one
 finishing continuation before anything climbs or files (_finish): the same session resumed
-(`--resume`, FINISH_TURNS turns, FINISH_PROMPT naming the gap) within what is left of the TIMEBOX,
+(`--resume`, FINISH_TURNS turns, FINISH_PROMPT naming the gap; a failed VERIFY adds the step and the
+tail of its output) within what is left of the TIMEBOX,
 after G4; never twice, never for Codex, never after a STOP. Its history line (`kind` finish) and
 RUN.json count only its own cost: a resumed result reports the whole conversation's total.
 
@@ -91,7 +93,7 @@ from pathlib import Path
 from .. import (brief, codex, config, donegate, errand, headless, intake, ladder, log, mask, paths, procs,
                 publish, registry, roster, runs, shell, templates, units, util, vendors)
 from ..flow import usage as holds
-from . import filing, history, progress
+from . import filing, history, progress, verify
 
 EXIT_OK, EXIT_USER, EXIT_NOT_FOUND, EXIT_BLOCKED, EXIT_DUPLICATE, EXIT_UNFILED = 0, 1, 2, 3, 4, 5
 OPUS = "claude-opus-5-5"
@@ -101,7 +103,13 @@ MECH_TOOLS = ("Read,Write,Edit,Glob,Grep,Bash(ls:*),Bash(test:*),Bash(git status
 # or `--no-veri` pass them); the done gate's ancestry check (donegate.after_run) is the guarantee
 # against an amend, reset or rebase, and `--no-verify` is left to the brief and the ledger verifier.
 MECH_DENIED = ("Bash(git commit --amend*),Bash(git commit -n*),Bash(git commit --no-verify*),"
-               "Bash(git push*)")
+               "Bash(git push*),Bash(gh pr merge*)")
+# Every other project run (standard, hard, errand): never what cannot be undone or standing order 1
+# forbids everywhere: a force push, a push to main, a pull request merge. A plain push of the unit's own
+# branch stays allowed (some projects' units push feat/* or dev/* where Orche cannot publish).
+RUN_DENIED = ("Bash(git push --force*),Bash(git push -f*),Bash(git push * --force*),Bash(git push * -f*),"
+              "Bash(git push * main),Bash(git push * *:main),Bash(git push * *:refs/heads/main),"
+              "Bash(gh pr merge*)")
 DEFAULT_TIMEBOX_S = 30 * 60
 MAX_TIMEBOX_S = 4 * 3600
 GRACE_S = 60
@@ -256,7 +264,8 @@ def max_turns(timebox_s, rcfg) -> int:
 
 def call_for(job, cfg, tag=None):
     """The unit worker's call. Claude: a headless.Call (project context): the job's model and effort
-    by TIER, max turns by TIMEBOX (max_turns), the tool rules (mechanical: MECH_TOOLS and MECH_DENIED; else MECH_TOOLS + Bash), the
+    by TIER, max turns by TIMEBOX (max_turns), the tool rules (mechanical: MECH_TOOLS and MECH_DENIED; else MECH_TOOLS + Bash
+    and RUN_DENIED; an errand: ERRAND_TOOLS and RUN_DENIED), the
     persona file, the timebox + GRACE_S, and ORCHE_SESSION / ORCHE_RUNNER (`orche report` refuses
     under ORCHE_RUNNER: the runner files the pointer). A Codex model: a codex.Call (§5.2) with the
     same model, effort, timeout and env, the worktree as `-C`, writable_roots(), `models.codex_sandbox`
@@ -275,7 +284,7 @@ def call_for(job, cfg, tag=None):
         context="project", model=job.model, effort=job.effort,
         max_turns=max_turns(job.timebox_s, cfg.get("runner")),
         timeout=job.timebox_s + GRACE_S, cwd=job.worktree,
-        allowed=allowed, denied=MECH_DENIED if mechanical else "", append_file=job.persona,
+        allowed=allowed, denied=MECH_DENIED if mechanical else RUN_DENIED, append_file=job.persona,
         env=env, tag=tag, team=job.plugin)
 
 
@@ -719,6 +728,7 @@ class _Try:
     head: object
     cost: object
     usage: object
+    verify: dict = None     # a gated done whose VERIFY failed (verify.check): the failing step and its output tail
 
     @property
     def timed_out(self) -> bool:
@@ -750,11 +760,18 @@ def _attempt(reg, job, call, cfg, lock, since, stop, head_before, text, kind="wo
         status, summary, owner = "blocked", f"codex did not start: {error}", CODEX_OWNER.format(unit=job.unit)
     else:
         status, summary = decide(reg, replace(job, model=call.model), data, error, code, head_before, head)
+    failed = None
+    if status == "done" and job.gated and head and head != head_before:    # R-DISPATCH-9a: Orche runs VERIFY
+        b = brief.find(reg, job.unit, project=job.project)
+        failed = verify.check(job, head, b.fields.get("VERIFY") if b is not None else "", cfg, tag=call.tag)
+        if failed is not None:
+            status, summary = "info", f"unverified: {verify.gap(failed)}\n{summary}".rstrip()
     cost = history.cost(res, started, finished, cfg, ran=not dead)     # the worker ran, its cost unknown: §7.3
     usage = res.usage if cost is res.cost_usd else None
     if prior is not None and cost is res.cost_usd and isinstance(cost, (int, float)):
         cost, usage = round(max(0.0, cost - prior), 4), None
-    return _Try(kind, call, started, finished, res, stopped, stop_at, dead, owner, status, summary, head, cost, usage)
+    return _Try(kind, call, started, finished, res, stopped, stop_at, dead, owner, status, summary, head, cost, usage,
+                failed)
 
 
 def _audit(job, cfg) -> None:
@@ -814,8 +831,8 @@ def _finish(reg, job, call, cfg, lock, since, stop, head_before, tries, recipien
     log.log("hooks", f"runner: {job.unit}: ended unverified ({gap}); resuming once to finish")
     more = replace(call, resume=res.session_id, max_turns=FINISH_TURNS, timeout=left)
     prior = res.cost_usd if isinstance(res.cost_usd, (int, float)) and not isinstance(res.cost_usd, bool) else None
-    return _attempt(reg, job, more, cfg, lock, since, stop, head_before, FINISH_PROMPT.format(gap=gap),
-                    kind="finish", prior=prior, prog=prog)
+    text = FINISH_PROMPT.format(gap=gap) + (verify.prompt_tail(t.verify) if t.verify else "")
+    return _attempt(reg, job, more, cfg, lock, since, stop, head_before, text, kind="finish", prior=prior, prog=prog)
 
 
 def _run_locked(reg, job, call, cfg, lock, since, stop) -> tuple:

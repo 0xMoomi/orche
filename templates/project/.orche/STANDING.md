@@ -10,8 +10,8 @@ enforcement (a hook, a gate, a test) instead of another order.
 -->
 
 1. No direct push to `main`.
-2. Work on a feature branch (`feat/*`) → published PR → head review → the merge queue lands it.
-3. One push per unit, after local verification.
+2. Work on the worker's branch → Orche publishes the PR → head review → the merge queue lands it.
+3. Workers never push: Orche pushes a verified done (in a team repository only on the owner's word).
 4. Docs-only commits include `[skip ci]`.
 5. Tags, releases and deploys require user approval.
 6. Externals auto-accept list: (empty), every external request needs confirmation.

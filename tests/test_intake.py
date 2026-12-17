@@ -156,8 +156,8 @@ class IntakeRunTest(IntakeCase):
         self.reply(answer({}))
         self.assertEqual(self.orche("intake", "acme")[0], 0)
         argv = self.argv()
-        self.assertEqual(argv[:10], ["-p", "--model", "claude-sonnet-5-5", "--output-format", "json",
-                                     "--max-turns", "30", "--restricted", "--tools", "Read,Glob,Grep"])
+        self.assertEqual(argv[:12], ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--output-format",
+                                     "json", "--max-turns", "30", "--restricted", "--tools", "Read,Glob,Grep"])
         self.assertNotIn("--setting-sources", argv)            # --restricted ignores the settings files
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep")
         denied = argv[argv.index("--disallowedTools") + 1].split(",")

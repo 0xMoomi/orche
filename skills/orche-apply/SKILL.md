@@ -12,9 +12,10 @@ user names it: some repos are dormant and some will never use Orche.
 
 `orche init <project>` makes, for that project only:
 
-1. Files in the project's main checkout: `.orche/project`, `PROJECT_CARD.md`, `AGENTS.md`, `.agents/`,
-   `.claude/agents/div-<proj>-*.md` (untracked: every Orche file, `.orche/` included, goes into
-   `.git/info/exclude`). Nothing is committed.
+1. Orche's files in the project's main checkout: `.orche/` (with `STANDING.md`), `PROJECT_CARD.md`,
+   `docs/LEDGER.tsv`, `docs/RUBRIC.md`, `docs/GRAVEYARD.md`, `.env.example`, `.claude/settings.local.json` and
+   `.claude/agents/div-<proj>-*.md` (untracked: every Orche file goes into `.git/info/exclude`). Nothing is
+   committed.
 2. One Orca worktree per chosen division (`div-<division>`) with its charter/status/handoff files. The
    defaults are `rnd`, `research`, `build` and `gtm`; `ops` is opt-in and stays dormant while the stage is
    `building`. A custom division (the user's own, e.g. `design`) gets a worktree `div-<name>`, a session
@@ -24,7 +25,7 @@ user names it: some repos are dormant and some will never use Orche.
    unless `--wake`.
 4. A registry entry in `~/.claude/orche/registry.json` and two weekly Orca automations (printed, not
    created, unless `--automations`).
-5. The project intake, last: a headless, read-only Sonnet sweep of the existing codebase (`orche intake
+5. The project intake, last: a headless, read-only sweep (config `intake.model`) of the existing codebase (`orche intake
    <project>`; the worker has Read/Glob/Grep only, no shell) that writes `.orche/div/<division>/CONTEXT.md`
    per division (what that division needs to know; appended to its units' briefs as fenced reference
    data), the empty sections of `PROJECT_CARD.md` and `.orche/intake.json`. Usually well under a dollar
@@ -129,7 +130,7 @@ customise. In chat there is no terminal, so the setup goes through a JSON file. 
    single hyphens between parts; not a standard name, not main|liaison|feat|hr|jev; its session
    `div-<proj>-<name>` must not belong to another project), label ≤ 24 chars and not a standard
    division's name or label (`Ops`, `GTM`, …), charter = the user's words as one paragraph ≤ 400 chars
-   (no control characters), model `claude-opus-5-5` and effort `high` unless the user says otherwise.
+   (no control characters), model and effort from config `kinds.custom` unless the user says otherwise.
    Stage `building` (default) or `public`; aliases are the short names the user types in `[project]` tags.
    Ask only for what is missing, each with a default. Wake nothing.
 3. Write the answer to a temp file outside the repo (e.g. `$(mktemp -d)/setup.json`):
@@ -140,7 +141,7 @@ customise. In chat there is no terminal, so the setup goes through a JSON file. 
 5. Apply with one call: `orche init <name> --setup-file <path>` (the same command as the preview,
    without `--dry-run`). Pass timeout 600000 — the intake can take up to 9 minutes (it runs last and
    prints nothing until it ends). Init reports the intake's one-line result to Main (step 6), e.g.
-   `intake <proj>: 4 divisions, $0.42, 38 s (claude-sonnet-5-5)` or `intake skipped: …` (`orche intake <proj>`
+   `intake <proj>: 4 divisions, $<cost>, <seconds> s (<model>)` or `intake skipped: …` (`orche intake <proj>`
    re-runs it). `orche status --project <proj>` (the project with its division names, custom ones included,
    `○` = dormant) and `orche depts <proj>` (one row per division) show the result later.
    Only the status-line cell uses the label (`Design` → `DES○`).

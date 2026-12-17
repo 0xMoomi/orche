@@ -482,7 +482,7 @@ class ClassifierTest(TriageCase):
             result, name, secs, cost = triage.classify(f"Add {SECRET} to README.md", ["rnd", "build"], self.cfg())
         self.assertEqual((result["route"], name, cost), ("direct", "claude-haiku", 0.0012))
         argv = (self.fake / "argv.txt").read_text().splitlines()
-        self.assertEqual(argv[:14], ["-p", "--model", "claude-haiku-5-5", "--output-format", "json",
+        self.assertEqual(argv[:16], ["-p", "--model", "claude-haiku-5-5", "--effort", "low", "--output-format", "json",
                                      "--max-turns", "1", "--setting-sources", "project", "--tools", "",
                                      "--strict-mcp-config", "--no-session-persistence", "--system-prompt"])
         self.assertNotIn("--allowedTools", argv)

@@ -11,7 +11,7 @@ Imports nothing from Orche at module top.
 import unicodedata
 from typing import NamedTuple
 
-FEATURE_EFFORT = "high"   # a feature persona's effort (its model is its division's)
+FEATURE_EFFORT = "medium"   # a feature persona's effort (its model is its division's); its standard headless runs use medium too
 CODEX = "codex"
 VENDORS = ("claude", CODEX)
 # The Claude model aliases and the id each one means (ladder.full_id; `orche hr model` stores the id).

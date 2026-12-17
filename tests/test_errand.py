@@ -408,7 +408,8 @@ class RunnerTest(ErrandCase):
                           600, "-"))
         call = runner.call_for(job, {"runner": {}})
         self.assertEqual((call.allowed, call.denied, call.append_file, call.max_turns, call.cwd),
-                         ("Read,Write,Edit,Glob,Grep,Bash,WebFetch,WebSearch", "", errand.PERSONA, 30, self.repo))
+                         ("Read,Write,Edit,Glob,Grep,Bash,WebFetch,WebSearch", runner.RUN_DENIED, errand.PERSONA, 30,
+                          self.repo))
         self.assertEqual(call.env, {"ORCHE_SESSION": STAFF, "ORCHE_RUNNER": "1"})
         text = runner.prompt(job, {})
         footer = templates.load(errand.FOOTER, UNIT=job.unit_dir)

@@ -3,6 +3,32 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.24.0 — 2026-12-17
+
+### Changed
+
+- Standard and hard headless runs and Staff errands can no longer force-push, push to main or merge a pull request: the
+  rule their instructions always stated is now a deny list, so a worker that forgets it is stopped
+  instead of trusted. Pushing the unit's own branch still works, for projects whose units publish their
+  branches themselves.
+- The project scan (intake) and request triage now run at effort `low` instead of the CLI default, so
+  these quick read-only calls cost less and behave the same on every Claude Code version.
+- Feature panes now start at effort `medium` instead of `high`, the same effort the feature's standard
+  headless runs already use; Opus 5.5 at medium matches or beats the older model at high and uses fewer
+  tokens. Existing feature personas pick it up at their next refresh.
+- When a Build or feature run reports done with a new commit, Orche now runs the brief's VERIFY scripts
+  itself (the same tracked-script steps the merge queue runs) before accepting the done, instead of
+  trusting the worker's own ledger row. A failing step sends the worker back once with the step and the
+  end of its output to fix it; still failing, the unit is reported unverified. Briefs whose VERIFY names
+  no script in the repository are unaffected.
+- Main, division, feature and review instructions now match what the code does and how current models
+  read instructions: a cross-check runs only when asked, TIER names config `ladder` rungs instead of
+  model names, Main settles facts from the card instead of reading the repository, the head review's
+  model judges only the checklist items Orche cannot decide from facts, and a new project's standing
+  orders say workers never push. Reports no longer list the principles they applied, two features with
+  overlapping scopes are refused at creation (`orche feat new --strict`), and leftover emphasis, version
+  notes and "think it through" lines are gone.
+
 ## 0.23.1 — 2026-12-14
 
 ### Fixed

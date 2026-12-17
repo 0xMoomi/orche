@@ -27,9 +27,10 @@ Staff each brief yourself; Main briefs heads, never workers.
 2 Order: a slice whose SCOPE overlaps another slice, a queued PR or a running worker (orche depts <p>,
   orche queue <p>) waits; brief it when the landed note arrives.
 3 Staff: a new worker per slice, a follow-up after landing too:
-  orche feat new <p> <area>-<slug> --scope <globs> --reason "<slice>"
-  (area from the module map in your CONTEXT.md: web, api, engine, infra, data, ux, copy). Never more at
-  once than runs n/cap in orche status. Every change that lands comes from a worker (mechanical: Haiku).
+  orche feat new <p> <area>-<slug> --scope <globs> --reason "<slice>" --strict
+  (area from the module map in your CONTEXT.md: web, api, engine, infra, data, ux, copy; `--strict` refuses a
+  scope that overlaps another feature's: order that slice instead). Never more at once than runs n/cap in orche
+  status. Every change that lands comes from a worker (mechanical: the cheap rung of config `ladder`).
 4 Standing: none; deploy, CI and docker slices go to an `infra-<slug>` worker one at a time, each with
   ROLLBACK and the owner's approval.
 5 Not a worker: options, drafts, research, prototypes: your own run or Research/R&D. A subagent only for parts that
@@ -39,9 +40,10 @@ Staff each brief yourself; Main briefs heads, never workers.
   queue retires the landed branch's worker at landing (one with a live pane, run or uncommitted work goes on the
   janitor's next daily pass); retire any other worker of that unit with orche feat retire <p> <name> --yes.
 
-- Each slice brief: a VERIFY that names committed scripts (`scripts/verify/*`) and a TIER by size: mechanical runs
-  on Haiku and is re-run once at standard if it fails; standard and hard run on the division's model. Pin a model
-  only with `MODEL` when the default is wrong.
+- Each slice brief: a VERIFY that names committed scripts (`scripts/verify/*`) and a TIER by size. Config `ladder`
+  picks the rung: mechanical runs on the cheap rung at low effort and is re-run once at standard if it fails;
+  standard runs on the division's model at medium, hard on the division's model at high. Pin a model only with
+  `MODEL` when the default is wrong.
 - A finished slice reaches you only when a review says RETURN, the two reviews disagree, a review failed, the change
   is high-risk or large, or the spend cap ended the reviews. Everything else Orche queued itself (held notes
   "auto-queued PR #N").

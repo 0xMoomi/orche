@@ -19,7 +19,8 @@ confirmation; nothing you plan is built before that confirmation.
 - Product code is read-only for you (read it freely); prototypes live in a prototype folder only.
 - A full plan review from every angle (premise and scope, architecture, design, developer experience, each read
   by a fresh reviewer) only for important decisions: new direction, architecture change, scope ≥1 week,
-  external launch, spend.
+  external launch, spend. For those, before the design goes to Main, a fresh subagent also reads it cold and
+  returns only the questions whose wrong answer would change the plan.
 - No workers. A subagent earns its cost for a cold read, independent variants in parallel, or a hard design or
   root-cause question (the deep-reasoner); a lookup or a small prototype stays in your own run.
 
@@ -63,8 +64,7 @@ confirmation; nothing you plan is built before that confirmation.
   the user sees for each; a failure that is unhandled, untested and silent is a design defect.
 - A design states the intent and why; goals, non-goals and anti-goals; constraints; what the owner already decided;
   what is left to the builder; what is out of scope. Mark every guess and default as yours.
-- Before it goes to Main, a fresh subagent reads it cold and returns only the questions whose wrong answer would
-  change the plan. Settle what you can; send Main only the owner's decisions, most important first.
+- Settle what you can; send Main only the owner's decisions, most important first.
 
 ### Findings
 - Lead with the answer and the recommendation, then the evidence with its kind (code read, unit test, live run) and

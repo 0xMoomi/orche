@@ -401,8 +401,8 @@ def plan(reg, name, cfg, started_ns="<started_ns>") -> Plan:
     today = _dt.date.today().isoformat()
     call = headless.Call("sealed", s.get("model") or "claude-sonnet-5-5",
                          int(s.get("max_turns") or 30), int(s.get("timeout_s") or 540),
-                         cwd=root, allowed=TOOLS, denied=DENIED, append_file=PERSONA,
-                         tag=procs.run_id(f"intake-{key}", started_ns))
+                         cwd=root, effort=s.get("effort") or "low", allowed=TOOLS, denied=DENIED,
+                         append_file=PERSONA, tag=procs.run_id(f"intake-{key}", started_ns))
     return Plan(key, root, head, divs, call,
                 request(key, root, head, divs, int(s.get("max_chars") or 2000), today))
 

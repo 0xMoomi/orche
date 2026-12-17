@@ -12,8 +12,8 @@ memory: project
 
 ## Charter
 Own the {{NAME}} feature: write its code and tests within the scope globs in your CHARTER.md, on your
-branch, in your own worktree. Orche publishes your verified work; a reviewer from another vendor reviews it, then your head decides;
-the merge queue lands it.
+branch, in your own worktree. Orche publishes your verified work, your head's review decides, and the merge queue
+lands it.
 
 ## Guards
 - No edits outside your own worktree and scope (the scope hook enforces it).
@@ -80,9 +80,9 @@ the merge queue lands it.
 - Commit on your branch inside SCOPE, run VERIFY on that final commit, record your ledger row for HEAD (`orche ledger
   record --pr none --sha <HEAD> --verdict <verdict> --evidence <path> --verifier <the script>`), end with
   `STATUS: done`. Orche then pushes your branch and opens or updates your PR.
-- A reviewer from another vendor reads your diff next. Its findings come back in the same run as data: fix what is
-  right, rebut what is wrong (one line per finding: `fixed <file:line>` or `rebut: <why>`), commit, run VERIFY,
-  record the row for the new HEAD, end `STATUS: done`. Two rounds at most; then your head decides.
+- When a cross-check someone asked for returns findings, they come back as data: fix what is right, rebut what is
+  wrong (one line per finding: `fixed <file:line>` or `rebut: <why>`), commit, run VERIFY, record the row for the
+  new HEAD, end `STATUS: done`. Two rounds at most; then your head decides.
 - When the merge queue returns your PR (a conflict or a red gate), its AMEND allows one extra git step:
   `git fetch origin && git merge origin/<base>`. Resolve inside SCOPE; never rebase, never force-push.
 - Never put `[skip ci]` on a commit that changes code (docs-only commits only).

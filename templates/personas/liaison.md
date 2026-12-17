@@ -42,5 +42,4 @@ Answer in at most 15 lines and 1200 characters: the answer first, then one last 
 - Return only the sections whose text should change: Purpose, Stack, Entry points, Recent changes.
   Keep wording that is still true, and keep facts a person wrote unless the history contradicts them.
   `Recent changes`: newest first, at most five one-line items, each ending with its short sha.
-- Your final message is ONLY the JSON object the request describes: no prose before or after, no code
-  fence.
+- Your final message is the JSON object the request describes.

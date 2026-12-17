@@ -5,6 +5,7 @@ The fake `claude` (support.write_fake_claude) lives in a temp dir and is selecte
 argv/stdin/env/cwd, runs `action.sh` (commits, noise, a self-filed report), optionally sleeps (file
 `sleep`; its pid goes to `pid`), prints `reply.json` and exits with the code in `exit`.
 """
+import fnmatch
 import io
 import json
 import os
@@ -29,7 +30,10 @@ from test_registry import load_cli
 MECH = ("Read,Write,Edit,Glob,Grep,Bash(ls:*),Bash(test:*),Bash(git status:*),Bash(git diff:*),"
         "Bash(git add:*),Bash(git commit:*)")
 MECH_DENY = ["--disallowedTools", "Bash(git commit --amend*),Bash(git commit -n*),Bash(git commit --no-verify*),"
-                                  "Bash(git push*)"]
+                                  "Bash(git push*),Bash(gh pr merge*)"]
+RUN_DENY = ["--disallowedTools", "Bash(git push --force*),Bash(git push -f*),Bash(git push * --force*),"
+                                 "Bash(git push * -f*),Bash(git push * main),Bash(git push * *:main),"
+                                 "Bash(git push * *:refs/heads/main),Bash(gh pr merge*)"]
 SECRET = "sk-" + "a" * 30
 REAL_POPEN = subprocess.Popen
 ORCHE_BIN = str(support.ROOT / "bin" / "orche")          # the sh launcher (a human's `orche run`)
@@ -113,9 +117,9 @@ class RunnerCase(HookCase):
     def config(self, data):
         (self.home / "config.json").write_text(json.dumps(support.no_wake(data)))
 
-    def brief(self, to="div-acme-build", tier="standard", timebox="20m", sender="main-acme"):
+    def brief(self, to="div-acme-build", tier="standard", timebox="20m", sender="main-acme", verify="true"):
         fields = {"TO": to, "GOAL": "Add coupon field", "SCOPE": "src/**", "CONTEXT": "none",
-                  "ACCEPT": "works", "VERIFY": "true", "TIMEBOX": timebox, "FORBID": "merge",
+                  "ACCEPT": "works", "VERIFY": verify, "TIMEBOX": timebox, "FORBID": "merge",
                   "REPORT": "status", "TIER": tier}
         target = roster.Roster(registry.load()).member(to)    # not self.reg: add_research saves a division
         return brief.write(brief.Block("brief", fields), target, sender, "1. Never force-push.",
@@ -297,7 +301,7 @@ class DryRunArgvTest(RunnerCase):
         before_home, before_repo = digest(self.home), digest(self.repo)
         code, out, err = self.orche("--dry-run", "run", unit)
         self.assertEqual(code, 0, err)
-        argv = self.base(unit, "claude-opus-5-5", "medium", 60, MECH + ",Bash",
+        argv = self.base(unit, "claude-opus-5-5", "medium", 60, MECH + ",Bash", *RUN_DENY,
                          "--append-system-prompt-file", str(persona))
         self.assertEqual(out.splitlines(), [shlex.join(argv)])
         self.assertIn("ORCHE_SESSION=div-acme-build", err)
@@ -336,7 +340,7 @@ class DryRunArgvTest(RunnerCase):
 
         hard, mech = self.brief(tier="hard"), self.brief(tier="mechanical")
         _, out, _ = self.orche("--dry-run", "--json", "run", hard)
-        self.assertEqual(json.loads(out)["argv"], self.base(hard, "m-x", "high", 60, MECH + ",Bash"))
+        self.assertEqual(json.loads(out)["argv"], self.base(hard, "m-x", "high", 60, MECH + ",Bash", *RUN_DENY))
         _, out, _ = self.orche("--dry-run", "--json", "run", mech)
         self.assertEqual(json.loads(out)["argv"], self.base(mech, "m-x", "low", 60, MECH, *MECH_DENY))
         got = {(tier, tb): turns(self.brief(tier=tier, timebox=tb))
@@ -360,6 +364,21 @@ class DryRunArgvTest(RunnerCase):
         argv = json.loads(out)["argv"]
         at = argv.index("--model")
         self.assertEqual(argv[at:at + 4], ["--model", "m-x", "--effort", "medium"])
+
+    def test_standard_and_hard_feature_runs_may_not_force_push_push_to_main_or_merge(self):
+        subprocess.run(["git", "init", "-q", str(self.root / "acme-checkout")], check=True)
+        for tier in ("standard", "hard"):
+            unit = self.brief(to="feat-acme-checkout", tier=tier)
+            code, out, err = self.orche("--dry-run", "--json", "run", unit)
+            self.assertEqual(code, 0, err)
+            argv = json.loads(out)["argv"]
+            at = argv.index("--disallowedTools")
+            self.assertEqual(argv[at:at + 2], RUN_DENY, tier)
+            rules = argv[at + 1].split(",")
+            self.assertNotIn("Bash(git push*)", rules)       # a plain push of the unit's own branch stays allowed
+            self.assertFalse([r for r in rules if fnmatch.fnmatchcase("git push origin feat/x", r[5:-1])], tier)
+            self.assertTrue([r for r in rules if fnmatch.fnmatchcase("git push origin HEAD:main", r[5:-1])], tier)
+            self.assertTrue([r for r in rules if fnmatch.fnmatchcase("git push --force origin feat/x", r[5:-1])])
 
     def test_timebox_parsing(self):
         cases = {"30m": 1800, "2h": 7200, "~45 min": 2700, "1.5 hours": 5400, "about an hour": 1800,
@@ -881,6 +900,65 @@ class FinishTest(RunnerCase):
         self.assertEqual(stdin2, runner.FINISH_PROMPT.format(gap=gap))
         [ptr] = self.pointers("main-acme")
         self.assertEqual((ptr["status"], ptr["summary"].splitlines()[0]), ("info", f"unverified: {gap}"))
+
+    # R-DISPATCH-9a: Orche runs the brief's tracked VERIFY steps after the done gate passes.
+    CHECK = ("printf '#!/bin/sh\\ntest -f ok.txt || {{ echo \"boom: ok.txt missing\"; exit 3; }}\\n' > check.sh\n"
+             "chmod +x check.sh\n{ok}git add check.sh\n")
+    FIX = ("echo ok > ok.txt\ngit add ok.txt\n"
+           "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m fix\n")
+
+    def verify_run(self, ok, finish_action=""):
+        unit = self.brief(verify="`./check.sh`")
+        self.ledger()
+        self.setup_calls(self.answer("I did it\nSTATUS: done\nall good", 0.3),
+                         self.answer("Fixed.\nSTATUS: done\nall good", 0.4), finish_action)
+        d = self.fake
+        work = self.CHECK.format(ok="echo ok > ok.txt\ngit add ok.txt\n" if ok else "") + COMMIT \
+            + ROW.format(verdict="unit-test-verified")
+        self.action(f'if ! grep -qx -- --resume "{d}/argv.txt"; then\n{work}fi\n' + (d / "action.sh").read_text())
+        code, out, err = self.orche("run", unit)
+        return unit, code, out + err
+
+    def test_a_done_whose_verify_passes_is_filed_done_in_one_call(self):
+        _unit, code, text = self.verify_run(ok=True)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(len(self.calls()), 1)
+        [ptr] = self.pointers("main-acme")
+        self.assertEqual(ptr["status"], "done")
+        [log] = (self.home / "runner" / "verify").glob("*.log")
+        self.assertIn("$ ./check.sh", log.read_text())
+
+    def test_a_failed_verify_resumes_once_with_the_step_and_its_output_and_the_fix_is_done(self):
+        _unit, code, text = self.verify_run(ok=False, finish_action=self.FIX + ROW.format(verdict="unit-test-verified"))
+        self.assertEqual(code, 0, text)
+        (_a1, _s1), (argv2, stdin2) = self.calls()
+        self.assertIn("--resume", argv2)
+        self.assertTrue(stdin2.startswith(runner.FINISH_PROMPT.format(gap="VERIFY failed: `./check.sh` exit 3")))
+        self.assertIn("boom: ok.txt missing", stdin2)
+        [ptr] = self.pointers("main-acme")
+        self.assertEqual(ptr["status"], "done")
+
+    def test_a_verify_still_red_after_the_continuation_files_unverified(self):
+        _unit, _code, _text = self.verify_run(ok=False)
+        self.assertEqual(len(self.calls()), 2)
+        [ptr] = self.pointers("main-acme")
+        self.assertEqual((ptr["status"], ptr["summary"].splitlines()[0]),
+                         ("info", "unverified: VERIFY failed: `./check.sh` exit 3"))
+        self.assertEqual([h["kind"] for h in self.history()], ["work", "finish"])
+
+    def test_no_tracked_verify_step_runs_nothing(self):
+        unit = self.brief(verify="`npm test` and `true`")
+        self.ledger()
+        self.setup_calls(self.answer("I did it\nSTATUS: done\nall good", 0.3), self.answer("STATUS: done", 0.4))
+        d = self.fake
+        self.action(f'if ! grep -qx -- --resume "{d}/argv.txt"; then\n{COMMIT}{ROW.format(verdict="unit-test-verified")}fi\n'
+                    + (d / "action.sh").read_text())
+        code, out, err = self.orche("run", unit)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(len(self.calls()), 1)
+        [ptr] = self.pointers("main-acme")
+        self.assertEqual(ptr["status"], "done")
+        self.assertFalse((self.home / "runner" / "verify").exists())
 
     def test_no_status_line_names_the_gap_and_a_second_unverified_files_without_a_third_call(self):
         unit = self.brief()

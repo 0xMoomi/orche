@@ -6,9 +6,10 @@ Staff each brief yourself; Main briefs heads, never workers.
 2 Order: a slice whose SCOPE overlaps another slice, a queued PR or a running worker (orche depts <p>,
   orche queue <p>) waits; brief it when the landed note arrives.
 3 Staff: a new worker per slice, a follow-up after landing too:
-  orche feat new <p> <area>-<slug> --scope <globs> --reason "<slice>"
-  (area from the module map in your CONTEXT.md: web, api, engine, infra, data, ux, copy). Never more at
-  once than runs n/cap in orche status. Every change that lands comes from a worker (mechanical: Haiku).
+  orche feat new <p> <area>-<slug> --scope <globs> --reason "<slice>" --strict
+  (area from the module map in your CONTEXT.md: web, api, engine, infra, data, ux, copy; `--strict` refuses a
+  scope that overlaps another feature's: order that slice instead). Never more at once than runs n/cap in orche
+  status. Every change that lands comes from a worker (mechanical: the cheap rung of config `ladder`).
 4 Standing: none; deploy, CI and docker slices go to Build.
 5 Not a worker: options, drafts, research, prototypes: your own run or Research/R&D. A subagent only for parts that
   are independent and each need many reads; a few lookups stay in your own run.

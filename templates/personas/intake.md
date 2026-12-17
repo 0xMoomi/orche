@@ -54,7 +54,6 @@ Prefer Glob and Grep over reading whole files; read only the parts that answer a
 - A custom division: whatever its charter (given in the request) needs from this codebase.
 
 ## Output
-Your final message is ONLY the JSON object described in the request: no prose before or after, no
-code fence. Every string is plain Markdown, concise, with paths in backticks, within the character
+Your final message is the JSON object the request describes. Every string is plain Markdown, concise, with paths in backticks, within the character
 caps the request gives. Put anything you could not verify, or a sweep you had to cut short, in
 `notes`.

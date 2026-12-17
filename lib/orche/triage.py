@@ -383,7 +383,7 @@ def parse_json_object(text):
 def classify_haiku(prompt, divisions, cfg, timeout):
     """(decision or None, cost_usd). The blank headless call (headless.py) on the masked prompt,
     killed at `timeout`; a launch failure, a timeout or a non-zero exit is one log line and None."""
-    call = headless.Call("blank", HAIKU_MODEL, 1, timeout,
+    call = headless.Call("blank", HAIKU_MODEL, 1, timeout, effort="low",
                          system=SYSTEM_PROMPT.format(divisions=", ".join(divisions)))
     res = headless.run(call, "Request:\n" + mask.redact(prompt)[0], cfg)
     if res.error or res.code:
