@@ -134,15 +134,15 @@ Each division has its own model: Claude by default, Codex optional (headless onl
 | Kind | Model | Why |
 |---|---|---|
 | `rnd` | Opus 5.6 | prototypes and spikes: the strongest reasoning |
-| `research` | Sonnet 5.5 | sourced summaries at half Opus's price |
+| `research` | Sonnet 5.6 | sourced summaries at half Opus's price |
 | `build` | Opus 5.6 | integration, tests and the ledger: correctness first |
-| `gtm` | Sonnet 5.5 | launch copy and content |
-| `ops` | Sonnet 5.5 | runbooks and checklists (dormant until stage public) |
+| `gtm` | Sonnet 5.6 | launch copy and content |
+| `ops` | Sonnet 5.6 | runbooks and checklists (dormant until stage public) |
 | `design` | Opus 5.6 | UI, UX and design calls |
-| `content` | Sonnet 5.5 | blog posts, docs and social copy |
+| `content` | Sonnet 5.6 | blog posts, docs and social copy |
 | your own | Opus 5.6 | an unknown charter: the strongest model |
 
-Any division can also be moved to Opus 5.6, Sonnet 5.5, Codex or Fable 5.2, the most capable model, which costs
+Any division can also be moved to Opus 5.6, Sonnet 5.6, Codex or Fable 5.2, the most capable model, which costs
 twice Opus 5.6 per token. Tell Main "switch research to Sonnet" and it changes one with `orche hr model`.
 
 Main itself runs Opus 5.6 at xhigh effort by default: its pane command pins both, since Opus 5.6 starts at medium and

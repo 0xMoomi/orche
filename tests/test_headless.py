@@ -27,7 +27,7 @@ def project(**kw):
 
 
 def sealed(**kw):
-    return Call(**{"context": "sealed", "model": "claude-sonnet-5-5", "max_turns": 30, "timeout": 300.0,
+    return Call(**{"context": "sealed", "model": "claude-sonnet-5-6", "max_turns": 30, "timeout": 300.0,
                    "cwd": CWD, "allowed": "Read,Glob,Grep", **kw})
 
 
@@ -58,12 +58,12 @@ class ArgvTest(TempHomeCase):
               "--mcp-config", mk, "--allowedTools", "Read,Edit", "--disallowedTools", DENIED,
               "--append-system-prompt-file", str(PERSONA)] + gates_pair()),
             ("sealed intake", sealed(tag="r-1", denied=DENIED, append_file=PERSONA), {},
-             ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--max-turns", "30",
+             ["claude", "-p", "--model", "claude-sonnet-5-6", "--output-format", "json", "--max-turns", "30",
               "--restricted", "--tools", "Read,Glob,Grep", "--strict-mcp-config", "--mcp-config", mk,
               "--allowedTools", "Read,Glob,Grep", "--disallowedTools", DENIED, "--no-session-persistence",
               "--append-system-prompt-file", str(PERSONA)]),
             ("sealed rules", sealed(allowed="Read,Bash(git status:*),Bash(ls:*)"), {},
-             ["claude", "-p", "--model", "claude-sonnet-5-5", "--output-format", "json", "--max-turns", "30",
+             ["claude", "-p", "--model", "claude-sonnet-5-6", "--output-format", "json", "--max-turns", "30",
               "--restricted", "--tools", "Read,Bash", "--strict-mcp-config",
               "--allowedTools", "Read,Bash(git status:*),Bash(ls:*)", "--no-session-persistence"]),
             ("blank triage", blank(), {},

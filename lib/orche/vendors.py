@@ -15,7 +15,7 @@ FEATURE_EFFORT = "medium"   # a feature persona's effort (its model is its divis
 CODEX = "codex"
 VENDORS = ("claude", CODEX)
 # The Claude model aliases and the id each one means (ladder.full_id; `orche hr model` stores the id).
-ALIASES = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-6", "haiku": "claude-haiku-5-5",
+ALIASES = {"sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6", "haiku": "claude-haiku-5-5",
            "fable": "claude-fable-5-2"}
 DOTS = {1: "●○○", 2: "●●○", 3: "●●●"}
 

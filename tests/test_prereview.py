@@ -27,7 +27,7 @@ from orche.review import pre
 import test_runner
 from test_runner import COMMIT, ROW, SECRET, TURN, RunnerCase
 
-OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-5"
+OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-6"
 STATUS_DONE = "coupon field landed\nSTATUS: done"
 DEEP = ("mkdir -p deploy && seq 1 450 > deploy/run.sh && git add deploy/run.sh\n"
         "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m deploy\n")

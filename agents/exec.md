@@ -1,7 +1,7 @@
 ---
 name: exec
 description: Mechanical/standard execution subagent. Use for one scoped brief (rename, bump, copy edit, a contained fix or test) that needs no design decisions.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: medium
 maxTurns: 60
 ---

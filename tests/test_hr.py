@@ -182,7 +182,7 @@ class InitTest(HrCase):
         self.assertTrue(divs["ops"]["gated_by_stage"])
         self.assertNotIn("gated_by_stage", divs["build"])
         self.assertEqual((divs["research"]["model"], divs["rnd"]["model"]),
-                         ("claude-sonnet-5-5", "claude-opus-5-6"))
+                         ("claude-sonnet-5-6", "claude-opus-5-6"))
         self.assertFalse([d for d, v in divs.items() if "effort" in v])   # the persona holds it, not the record
         self.assertEqual(divs["build"]["branch"], "div/build")  # no branch in the result -> fallback
         wt = self.wtroot / "div-build"
@@ -1124,9 +1124,9 @@ class FeatNewTest(FeatCase):
         proj = self.reg["projects"]["acme-shop"]
         proj["divisions"]["design"] = {"status": status, "worktree": "repo-acme::/srv/orca/acme-shop-design",
                                        "branch": "div/design", "session": "div-acme-shop-design",
-                                       "model": "claude-sonnet-5-5", "last_activity": ago(hours=1)}
+                                       "model": "claude-sonnet-5-6", "last_activity": ago(hours=1)}
         proj["custom_divisions"] = {"design": {"label": "Design", "charter": "Owns the visual design.",
-                                               "model": "claude-sonnet-5-5", "effort": "high"}}
+                                               "model": "claude-sonnet-5-6", "effort": "high"}}
         return self.save(self.reg)
 
     def test_design_head_creates_a_worker_under_design(self):
@@ -1137,7 +1137,7 @@ class FeatNewTest(FeatCase):
         create = self.orca_calls("worktree create")[0]
         self.assertEqual(create[create.index("--parent-worktree") + 1], "id:repo-acme::/srv/orca/acme-shop-design")
         persona = self.repo / ".claude" / "agents" / "feat-acme-shop-icons.md"
-        self.assertIn("model: claude-sonnet-5-5\n", persona.read_text())
+        self.assertIn("model: claude-sonnet-5-6\n", persona.read_text())
         reg = registry.load()
         divisions = reg["projects"]["acme-shop"]["divisions"]
         self.assertEqual(divisions["design"]["features"][-1]["name"], "icons")
@@ -2162,9 +2162,9 @@ class ModelsTest(HrCase):
         self.assertEqual(code, 0, err)
         divs = registry.load()["projects"]["acme-shop"]["divisions"]
         self.assertEqual({d: divs[d]["model"] for d in divs},
-                         {"research": "claude-sonnet-5-5", "build": "claude-opus-5-6", "design": "codex",
+                         {"research": "claude-sonnet-5-6", "build": "claude-opus-5-6", "design": "codex",
                           "billing": "claude-opus-5-6"})
-        self.assertIn("model: claude-sonnet-5-5\n", self.persona("div-acme-shop-research"))
+        self.assertIn("model: claude-sonnet-5-6\n", self.persona("div-acme-shop-research"))
         self.assertTrue(self.persona("div-acme-shop-research").endswith("medium\n"))
         self.assertTrue(self.persona("div-acme-shop-build").endswith("medium\n"))
         self.assertIn("model: inherit\n", self.persona("div-acme-shop-design"))   # Codex: nothing starts Claude
@@ -2281,12 +2281,12 @@ class HrAddModelTest(HrCase):
         code, out, err = self.orche("hr", "add", "acme-shop", "gtm")
         self.assertEqual((code, err), (0, ""))
         lines = out.splitlines()
-        self.assertEqual(lines[0], "recommended for gtm: claude-sonnet-5-5 — launch copy and content: writing "
+        self.assertEqual(lines[0], "recommended for gtm: claude-sonnet-5-6 — launch copy and content: writing "
                                    "quality at Sonnet's price")
-        self.assertTrue(lines[1].startswith("choices: claude-opus-5-6 · claude-sonnet-5-5 · any claude-… id · codex"))
-        self.assertEqual(lines[2], "created div-acme-shop-gtm (dormant) on claude-sonnet-5-5")
+        self.assertTrue(lines[1].startswith("choices: claude-opus-5-6 · claude-sonnet-5-6 · any claude-… id · codex"))
+        self.assertEqual(lines[2], "created div-acme-shop-gtm (dormant) on claude-sonnet-5-6")
         self.assertEqual(lines[3], "intake: started in the background (orche intake status acme-shop)")
-        self.assertEqual(self.div("gtm")["model"], "claude-sonnet-5-5")
+        self.assertEqual(self.div("gtm")["model"], "claude-sonnet-5-6")
         self.assertEqual(self.spawned[0][1].name, "acme-shop.log")
 
     def test_add_json_and_no_intake(self):
@@ -2318,16 +2318,16 @@ class HrAddModelTest(HrCase):
         self.assertEqual(code, 0)
         self.assertIn("codex: installed but does not start — npm install -g @openai/codex@latest\n", out)
         self.assertNotIn("codex (Codex's", out)
-        self.assertIn("would create div-acme-shop-gtm (dormant) on claude-sonnet-5-5 (dry-run)", out)
+        self.assertIn("would create div-acme-shop-gtm (dormant) on claude-sonnet-5-6 (dry-run)", out)
         self.assertIn("would run: orche intake acme-shop", out)
         self.assertIsNone(self.div("gtm"))
 
     def test_model_moves_a_dormant_division_and_says_how_it_switches(self):
         code, out, err = self.orche("hr", "model", "acme-shop", "research", "claude-opus-5-6")
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(out, "div-acme-shop-research: claude-sonnet-5-5 → claude-opus-5-6\n(the next run uses it)\n")
+        self.assertEqual(out, "div-acme-shop-research: claude-sonnet-5-6 → claude-opus-5-6\n(the next run uses it)\n")
         self.assertEqual(self.div("research")["model"], "claude-opus-5-6")
-        self.assertIn("model div-acme-shop-research claude-sonnet-5-5 -> claude-opus-5-6", hr.log_path().read_text())
+        self.assertIn("model div-acme-shop-research claude-sonnet-5-6 -> claude-opus-5-6", hr.log_path().read_text())
         code, out, _ = self.orche("hr", "model", "acme-shop", "research", "claude-opus-5-6")
         self.assertEqual((code, out), (0, "div-acme-shop-research is already on claude-opus-5-6\n"))
         code, out, _ = self.orche("hr", "model", "acme-shop", "research", "codex")
@@ -2335,7 +2335,7 @@ class HrAddModelTest(HrCase):
 
     def test_model_on_an_active_pane(self):
         self.assertEqual(self.orche("wake", "div-acme-shop-build")[0], 0)
-        code, out, _ = self.orche("hr", "model", "acme-shop", "build", "claude-sonnet-5-5")
+        code, out, _ = self.orche("hr", "model", "acme-shop", "build", "claude-sonnet-5-6")
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines()[1], "restart its pane to switch: orche sleep div-acme-shop-build && "
                                               "orche wake div-acme-shop-build")
@@ -2373,12 +2373,12 @@ class HrAddModelTest(HrCase):
             self.assertIn(text, err)
         self.assertEqual(self.orche("hr", "model", "nope", "main", "fable")[0], 2)
         self.assertNotIn("main", registry.load()["projects"]["acme-shop"])
-        self.assertEqual(self.div("research")["model"], "claude-sonnet-5-5")
+        self.assertEqual(self.div("research")["model"], "claude-sonnet-5-6")
 
     def test_model_fable_alias_moves_a_division_to_fable_5_2(self):
         code, out, err = self.orche("hr", "model", "acme-shop", "research", "fable")
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(out.splitlines()[0], "div-acme-shop-research: claude-sonnet-5-5 → claude-fable-5-2")
+        self.assertEqual(out.splitlines()[0], "div-acme-shop-research: claude-sonnet-5-6 → claude-fable-5-2")
         self.assertEqual(self.div("research")["model"], "claude-fable-5-2")
 
     def test_a_dormant_division_with_an_awake_worker_keeps_codex_off(self):  # teams §4.5
@@ -2403,10 +2403,10 @@ class HrAddModelTest(HrCase):
         self.assertEqual({k: kinds["research"][k] for k in ("label", "desc", "exists", "status", "model",
                                                              "recommended", "pane_effort")},
                          {"label": "Research", "desc": "market, users, competitors", "exists": True,
-                          "status": "dormant", "model": "claude-sonnet-5-5", "recommended": "claude-sonnet-5-5",
+                          "status": "dormant", "model": "claude-sonnet-5-6", "recommended": "claude-sonnet-5-6",
                           "pane_effort": "medium"})
         self.assertFalse(kinds["gtm"]["exists"])
-        self.assertEqual([m["model"] for m in data["models"]], ["claude-opus-5-6", "claude-sonnet-5-5", "codex",
+        self.assertEqual([m["model"] for m in data["models"]], ["claude-opus-5-6", "claude-sonnet-5-6", "codex",
                                                                "claude-fable-5-2"])
         self.assertTrue(all(m["available"] for m in data["models"]))
         self.assertIn("twice Opus 5.6's price per token", data["models"][3]["desc"])

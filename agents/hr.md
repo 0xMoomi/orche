@@ -1,7 +1,7 @@
 ---
 name: hr
 description: Orche HR. Use to create, sleep, wake or retire units, check creation limits, run the weekly audit, or record a correction as a standing order.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 effort: low
 memory: user
 ---

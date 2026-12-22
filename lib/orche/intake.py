@@ -399,7 +399,7 @@ def plan(reg, name, cfg, started_ns="<started_ns>") -> Plan:
     s = settings(cfg)
     divs = divisions(proj)
     today = _dt.date.today().isoformat()
-    call = headless.Call("sealed", s.get("model") or "claude-sonnet-5-5",
+    call = headless.Call("sealed", s.get("model") or "claude-sonnet-5-6",
                          int(s.get("max_turns") or 30), int(s.get("timeout_s") or 540),
                          cwd=root, effort=s.get("effort") or "low", allowed=TOOLS, denied=DENIED,
                          append_file=PERSONA, tag=procs.run_id(f"intake-{key}", started_ns))

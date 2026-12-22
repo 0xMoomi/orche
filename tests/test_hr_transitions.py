@@ -597,7 +597,7 @@ class DivisionsTest(test_hr.HrCase):
                          [("create", "acme-shop", "build", "user"), ("create", "acme-shop", "gtm", "user")])
         self.assertEqual(self.log_lines(),
                          ["init acme-shop (repo repo-acme) by user", "create div-acme-shop-build (active) by user on claude-opus-5-6",
-                          "create div-acme-shop-gtm (dormant) by user on claude-sonnet-5-5"])
+                          "create div-acme-shop-gtm (dormant) by user on claude-sonnet-5-6"])
         self.assertEqual(self.refresh.call_count, 3)
         self.assertEqual(self.notes, [])
 

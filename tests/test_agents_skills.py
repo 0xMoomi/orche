@@ -12,7 +12,7 @@ AGENTS = support.ROOT / "agents"
 PERSONAS = support.ROOT / "templates" / "personas"
 PROMPTS = ("errand.md", "intake.md", "liaison.md", "staff.md")   # headless workers' system prompts and the Staff card, not unit personas
 SKILLS = support.ROOT / "skills"
-MODELS = {"claude-sonnet-5-5", "claude-opus-5-6", "claude-haiku-5-5", "{{MODEL}}"}
+MODELS = {"claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5", "{{MODEL}}"}
 EFFORTS = {"low", "medium", "high", "max", "{{EFFORT}}"}
 ALWAYS_PAUSE = ("force-push to a shared branch", "deploy", "data deletion", "customer messages",
                 "external publication", "payments")
@@ -57,10 +57,10 @@ class AgentFilesTest(unittest.TestCase):
     def test_agent_values(self):
         fm = {p.stem: frontmatter(p.read_text()) for p in AGENTS.glob("*.md")}
         self.assertEqual((fm["exec"]["model"], fm["exec"]["effort"], fm["exec"]["maxTurns"]),
-                         ("claude-sonnet-5-5", "medium", "60"))
+                         ("claude-sonnet-5-6", "medium", "60"))
         self.assertNotIn("tools", fm["exec"])
         self.assertNotIn("autoCompactWindow", fm["exec"])
-        self.assertEqual((fm["hr"]["model"], fm["hr"]["effort"], fm["hr"]["memory"]), ("claude-sonnet-5-5", "low", "user"))
+        self.assertEqual((fm["hr"]["model"], fm["hr"]["effort"], fm["hr"]["memory"]), ("claude-sonnet-5-6", "low", "user"))
         self.assertEqual((fm["deep-reasoner"]["model"], fm["deep-reasoner"]["effort"]), ("claude-opus-5-6", "max"))
 
 

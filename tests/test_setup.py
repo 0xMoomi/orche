@@ -51,7 +51,7 @@ class DefaultsTest(SetupCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.created(), ["div-rnd", "div-research", "div-build", "div-gtm"])
         self.assertIn("Summary: rnd, research, build, gtm · stage building · 4 worktrees · pane main · models: "
-                      "rnd claude-opus-5-6, research claude-sonnet-5-5, build claude-opus-5-6, gtm claude-sonnet-5-5\n",
+                      "rnd claude-opus-5-6, research claude-sonnet-5-6, build claude-opus-5-6, gtm claude-sonnet-5-6\n",
                       out)
         proj = self.proj()
         self.assertEqual(registry.divisions_of(proj), ["rnd", "research", "build", "gtm"])
@@ -73,8 +73,8 @@ class DefaultsTest(SetupCase):
         data = json.loads(out)
         self.assertEqual(list(data["divisions"]), ["rnd", "research", "build", "gtm"])
         self.assertEqual(data["summary"], "Summary: rnd, research, build, gtm · stage building · 4 worktrees · "
-                                          "pane main · models: rnd claude-opus-5-6, research claude-sonnet-5-5, "
-                                          "build claude-opus-5-6, gtm claude-sonnet-5-5")
+                                          "pane main · models: rnd claude-opus-5-6, research claude-sonnet-5-6, "
+                                          "build claude-opus-5-6, gtm claude-sonnet-5-6")
 
 
 # ---- interactive checklist ----------------------------------------------------------------------
@@ -87,15 +87,15 @@ class InteractiveTest(SetupCase):
         self.assertIn("Divisions for acme-shop  (type numbers to toggle, a to add a custom division, Enter to "
                       "continue)\n"
                       " 1 [x] rnd       R&D — prototypes and technical spikes  [claude-opus-5-6]\n"
-                      " 2 [x] research  Research — market, users, competitors  [claude-sonnet-5-5]\n"
+                      " 2 [x] research  Research — market, users, competitors  [claude-sonnet-5-6]\n"
                       " 3 [x] build     Build — integrates features, owns the ledger, opens PRs  [claude-opus-5-6]\n"
-                      " 4 [x] gtm       GTM — launch, content, growth  [claude-sonnet-5-5]\n"
-                      " 5 [ ] ops       Ops — deploy and operate (dormant until stage public)  [claude-sonnet-5-5]\n> ",
+                      " 4 [x] gtm       GTM — launch, content, growth  [claude-sonnet-5-6]\n"
+                      " 5 [ ] ops       Ops — deploy and operate (dormant until stage public)  [claude-sonnet-5-6]\n> ",
                       out)
         self.assertIn(" 6 [x] design    Design — owns the visual system, reviews UI chan…  [claude-opus-5-6]\n", out)
         self.assertIn(" 1 [ ] rnd ", out)
         self.assertIn("Summary: build, gtm, design(custom) · stage building · 3 worktrees · pane main · models: "
-                      "build claude-opus-5-6, gtm claude-sonnet-5-5, design claude-opus-5-6\n"
+                      "build claude-opus-5-6, gtm claude-sonnet-5-6, design claude-opus-5-6\n"
                       "Apply? [Y/n] ", out)
         self.assertEqual(self.created(), ["div-build", "div-gtm", "div-design"])
         proj = self.proj()
@@ -229,15 +229,15 @@ class InteractiveTest(SetupCase):
 class FlagsTest(SetupCase):
     def test_custom_flag_with_model_and_effort_and_wake(self):
         code, out, err = self.orche("init", "Acme Shop", "--divisions", "build",
-                                    "--custom", "design=Design:Owns the brand kit:claude-sonnet-5-5:medium",
+                                    "--custom", "design=Design:Owns the brand kit:claude-sonnet-5-6:medium",
                                     "--custom", "qa=QA:Tests every release", "--wake", "design")
         self.assertEqual(code, 0, err)
         proj = self.proj()
         self.assertEqual(proj["custom_divisions"]["design"], {"label": "Design", "charter": "Owns the brand kit",
-                                                              "model": "claude-sonnet-5-5", "effort": "medium"})
+                                                              "model": "claude-sonnet-5-6", "effort": "medium"})
         self.assertEqual(proj["custom_divisions"]["qa"]["model"], "claude-opus-5-6")
         self.assertEqual((proj["divisions"]["design"]["status"], proj["divisions"]["design"]["model"]),
-                         ("active", "claude-sonnet-5-5"))
+                         ("active", "claude-sonnet-5-6"))
         self.assertEqual(self.created(), ["div-build", "div-design", "div-qa"])
         panes = [c[c.index("--title") + 1] for c in self.orca_calls("terminal create")]
         self.assertEqual(panes[0], "div-acme-shop-design")
@@ -380,7 +380,7 @@ class PrintSetupTest(SetupCase):
         setup = json.loads(out)
         self.assertEqual(setup, {"divisions": ["build", "gtm"], "custom": {"design": DESIGN},
                                  "stage": "building", "aliases": ["shop"],
-                                 "models": {"build": "claude-opus-5-6", "gtm": "claude-sonnet-5-5",
+                                 "models": {"build": "claude-opus-5-6", "gtm": "claude-sonnet-5-6",
                                             "design": "claude-opus-5-6"}})
         self.assertEqual(self.calls, [])   # a registered project needs no Orca call
         setup["divisions"].append("research")
@@ -1024,7 +1024,7 @@ class SetupModelTest(unittest.TestCase):
         c = setup_flow.Checklist("acme", setup, ["rnd"], io.StringIO(), io.StringIO(),
                                  recorded={"rnd": "codex"})
         self.assertEqual(c.describe("rnd"), "R&D — prototypes and technical spikes  [codex]  (onboarded)")
-        self.assertTrue(c.describe("research").endswith("[claude-sonnet-5-5]"))
+        self.assertTrue(c.describe("research").endswith("[claude-sonnet-5-6]"))
 
 
 if __name__ == "__main__":
@@ -1034,20 +1034,20 @@ if __name__ == "__main__":
 class SetupFileModelTest(support.TempHomeCase):
     def test_a_chosen_model_of_a_custom_division_replaces_its_spec_model(self):
         base = setup_flow.defaults()
-        setup = setup_flow.from_data({"custom": {"design": {}}, "models": {"design": "claude-sonnet-5-5"}}, base)
-        self.assertEqual(setup["custom"]["design"]["model"], "claude-sonnet-5-5")
-        self.assertEqual(setup_flow.models(setup)["design"], "claude-sonnet-5-5")
+        setup = setup_flow.from_data({"custom": {"design": {}}, "models": {"design": "claude-sonnet-5-6"}}, base)
+        self.assertEqual(setup["custom"]["design"]["model"], "claude-sonnet-5-6")
+        self.assertEqual(setup_flow.models(setup)["design"], "claude-sonnet-5-6")
 
     def test_the_apply_skill_setup_json_with_a_picked_design_parses(self):
         skill = " ".join((support.ROOT / "skills" / "orche-apply" / "SKILL.md").read_text().split())
         self.assertIn("write the setup file with that fragment (or `divisions` and `custom`, a picked "
                       "`design`/`content` as `{}`) and `models`", skill)
         self.assertNotIn("--lang", (support.ROOT / "README.md").read_text())
-        data = {"divisions": ["rnd"], "custom": {"design": {}}, "models": {"rnd": "claude-sonnet-5-5"}}
+        data = {"divisions": ["rnd"], "custom": {"design": {}}, "models": {"rnd": "claude-sonnet-5-6"}}
         setup = setup_flow.from_data(data, setup_flow.defaults())
         self.assertIn("design", setup["custom"])
         self.assertEqual(setup_flow.names(setup), ["rnd", "design"])
-        self.assertEqual(setup_flow.models(setup)["rnd"], "claude-sonnet-5-5")
+        self.assertEqual(setup_flow.models(setup)["rnd"], "claude-sonnet-5-6")
         preset = {"preset": "build", "divisions": ["build", "design", "rnd", "research"], "custom": {"design": {}}}
         setup = setup_flow.from_data(preset, setup_flow.defaults())
         self.assertEqual((setup["preset"], setup_flow.names(setup)), ("build", ["rnd", "research", "build", "design"]))

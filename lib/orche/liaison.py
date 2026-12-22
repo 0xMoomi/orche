@@ -69,7 +69,7 @@ def question_text(words) -> str:
 
 def _call(key, root, cfg, job, started_ns) -> headless.Call:
     s = settings(cfg)
-    return headless.Call("sealed", s.get("model") or "claude-sonnet-5-5", int(s.get("max_turns") or 12),
+    return headless.Call("sealed", s.get("model") or "claude-sonnet-5-6", int(s.get("max_turns") or 12),
                          float(s.get("timeout_s") or 100), cwd=root, effort=s.get("effort") or None,
                          allowed=intake.TOOLS, denied=intake.DENIED, append_file=PROMPT,
                          tag=procs.run_id(f"{job}-{key}", started_ns))

@@ -132,11 +132,11 @@ class RecordTest(unittest.TestCase):
         self.lost(None)
 
     def test_who_is_the_jobs_identity_with_the_calls_model_and_effort(self):
-        j, call = self.JOB, SimpleNamespace(model="claude-sonnet-5-5", effort="high")
+        j, call = self.JOB, SimpleNamespace(model="claude-sonnet-5-6", effort="high")
         base = {"unit": "u-1", "project": "acme", "to": "div-acme-build", "worktree": "/w/acme-build",
                 "branch": "build", "tier": "standard"}
         self.assertEqual(runner.who(j), {**base, "model": "claude-opus-5-6", "vendor": "claude", "effort": "medium"})
-        self.assertEqual(runner.who(j, call), {**base, "model": "claude-sonnet-5-5", "vendor": "claude",
+        self.assertEqual(runner.who(j, call), {**base, "model": "claude-sonnet-5-6", "vendor": "claude",
                                                "effort": "high"})
         codex_call = SimpleNamespace(model="codex:gpt-6.1-sol", effort="low")
         self.assertEqual(runner.who(j, codex_call), {**base, "model": "codex:gpt-6.1-sol", "vendor": "codex",
@@ -145,7 +145,7 @@ class RecordTest(unittest.TestCase):
 
     def finished(self, res, data, error, stopped, status):
         """job._run_locked's record against the old literal, for one finished run."""
-        call = SimpleNamespace(model="claude-sonnet-5-5", effort="high", timeout=1860)
+        call = SimpleNamespace(model="claude-sonnet-5-6", effort="high", timeout=1860)
         result = "x" * 2500 + "\nSTATUS: blocked\nneeds a key"
         old = old_finished(self.JOB, call, res, data, call.model, self.NOW, self.LATER, 0, error, stopped,
                            result, "a" * 40, "b" * 40, status, True)

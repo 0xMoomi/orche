@@ -3,6 +3,16 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.25.1 — 2026-12-22
+
+### Changed
+
+- Sonnet 5.6 replaces Sonnet 5.5 as Orche's Sonnet: the project scan, the Liaison, HR, the exec agent, the
+  recommended model of Research, GTM, Ops and Content, the last cross-check reviewer and the `sonnet` alias. It
+  costs the same per token. Its own default effort is medium (it was high), but every Orche call names its
+  effort, so none changes. Past Sonnet 5.5 runs keep their price in `orche metrics`.
+- Sonnet 5.6 needs Claude Code 2.1.354 or later. Move a division with `orche hr model <project> <division> sonnet`.
+
 ## 0.25.0 — 2026-12-22
 
 ### Changed

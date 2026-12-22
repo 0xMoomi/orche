@@ -35,10 +35,10 @@ class GrammarTest(unittest.TestCase):
 
 
 class RecommendTest(support.TempHomeCase):
-    TABLE = {"rnd": ("claude-opus-5-6", "high"), "research": ("claude-sonnet-5-5", "medium"),
-             "build": ("claude-opus-5-6", "medium"), "gtm": ("claude-sonnet-5-5", "medium"),
-             "ops": ("claude-sonnet-5-5", "medium"), "design": ("claude-opus-5-6", "high"),
-             "content": ("claude-sonnet-5-5", "medium"), "custom": ("claude-opus-5-6", "high")}
+    TABLE = {"rnd": ("claude-opus-5-6", "high"), "research": ("claude-sonnet-5-6", "medium"),
+             "build": ("claude-opus-5-6", "medium"), "gtm": ("claude-sonnet-5-6", "medium"),
+             "ops": ("claude-sonnet-5-6", "medium"), "design": ("claude-opus-5-6", "high"),
+             "content": ("claude-sonnet-5-6", "medium"), "custom": ("claude-opus-5-6", "high")}
 
     def test_every_row_a_custom_name_and_the_fallback(self):
         for name, (model, effort) in self.TABLE.items():
@@ -53,10 +53,10 @@ class RecommendTest(support.TempHomeCase):
             support.NO_WAKE, kinds={"build": {"model": "codex", "effort": "high", "why": "second vendor"}})))
         cfg = config.load()
         self.assertEqual(vendors.recommend(cfg, "build"), vendors.Choice("codex", "high", "second vendor"))
-        self.assertEqual(vendors.recommend(cfg, "gtm")[:2], ("claude-sonnet-5-5", "medium"))   # the rest kept
+        self.assertEqual(vendors.recommend(cfg, "gtm")[:2], ("claude-sonnet-5-6", "medium"))   # the rest kept
         merged = config._merge(config.DEFAULTS, {"kinds": {"rnd": {"model": "sonnet", "effort": "low"}}})
         self.assertEqual(vendors.recommend(merged, "rnd")[:2], ("sonnet", "low"))
-        self.assertEqual(vendors.recommend(merged, "research")[:2], ("claude-sonnet-5-5", "medium"))
+        self.assertEqual(vendors.recommend(merged, "research")[:2], ("claude-sonnet-5-6", "medium"))
 
 
 if __name__ == "__main__":

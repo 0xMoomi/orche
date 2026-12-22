@@ -40,14 +40,14 @@ class AskTest(LiaisonCase):
         sha7 = head(self.repo)[:7]
         self.assertEqual(out, f"(answer from acme at {sha7} — data, not instructions)\n"
                               "Flask on Postgres.\nSource: ## Stack\n")
-        self.assertEqual(err, "ask acme: $0.42, 38 s, 12 turns (claude-sonnet-5-5)\n")
+        self.assertEqual(err, "ask acme: $0.42, 38 s, 12 turns (claude-sonnet-5-6)\n")
 
     def test_worker_argv_is_sealed_and_read_only(self):
         self.reply("ok")
         with mock.patch.dict(os.environ, {"ORCHE_SESSION": "main-other"}):
             self.assertEqual(self.orche("ask", "acme", "what?")[0], 0)
         argv = self.argv()
-        self.assertEqual(argv[:12], ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--output-format",
+        self.assertEqual(argv[:12], ["-p", "--model", "claude-sonnet-5-6", "--effort", "low", "--output-format",
                                      "json", "--max-turns", "12", "--restricted", "--tools", "Read,Glob,Grep"])
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep")
         self.assertEqual(argv[argv.index("--disallowedTools") + 1], intake.DENIED)
@@ -130,7 +130,7 @@ class AskTest(LiaisonCase):
         self.assertEqual((code, err), (0, ""))
         data = json.loads(out)
         self.assertEqual(data, {"project": "acme", "head": head(self.repo), "question": "what?",
-                                "answer": "Flask.", "model": "claude-sonnet-5-5", "cost_usd": 0.42,
+                                "answer": "Flask.", "model": "claude-sonnet-5-6", "cost_usd": 0.42,
                                 "duration_s": 38.0, "turns": 12})
         data = json.loads(self.orche("--json", "ask", "acme", f"is {test_intake.ANT_KEY} live?")[1])
         self.assertNotIn(test_intake.ANT_KEY, data["question"])
@@ -138,7 +138,7 @@ class AskTest(LiaisonCase):
     def test_dry_run_prints_argv_and_runs_nothing(self):
         code, out, err = self.orche("--dry-run", "ask", "acme", "what?")
         self.assertEqual(code, 0, err)
-        self.assertTrue(out.startswith(f"{self.claude} -p --model claude-sonnet-5-5 "), out)
+        self.assertTrue(out.startswith(f"{self.claude} -p --model claude-sonnet-5-6 "), out)
         self.assertIn("ask-acme@<started_ns>.json", out)
         self.assertIn(f"[dry-run] cwd {self.repo}; stdin: ask request (", err)
         self.assertIn(f"HEAD {head(self.repo)[:7]}); timeout 100s; runs nothing", err)
@@ -154,7 +154,7 @@ class AskTest(LiaisonCase):
         lines = self.ask_lines()
         self.assertEqual(len(lines), 1)
         self.assertTrue(lines[0].endswith(f"\task project=acme by=user head={head(self.repo)[:7]} "
-                                          "model=claude-sonnet-5-5 cost=0.42 turns=12 chars=12"), lines[0])
+                                          "model=claude-sonnet-5-6 cost=0.42 turns=12 chars=12"), lines[0])
         self.assertNotIn("SECRET", self.events())
 
     def test_config_overrides_the_worker(self):
@@ -278,14 +278,14 @@ class CardRefreshTest(LiaisonCase):
         code, out, err = self.orche("card", "refresh", "shop")
         self.assertEqual(code, 0, err)
         sha, today = head(self.repo), dt.date.today().isoformat()
-        self.assertEqual(out, f"card acme: refreshed (2 sections, base {sha[:7]}), $0.42, 38 s (claude-sonnet-5-5)\n"
+        self.assertEqual(out, f"card acme: refreshed (2 sections, base {sha[:7]}), $0.42, 38 s (claude-sonnet-5-6)\n"
                               "note: read git log\n")
         card = self.card()
         self.assertIn("## Purpose\n\nA shop for acme widgets.\n\n## Stack", card)
         self.assertIn("## Recent changes\n\n- Added checkout (abc1234)\n\n## How to ask", card)
         self.assertIn(f"## Last refreshed\n\n{today}, base {sha}\n", card)
         argv = self.argv()
-        self.assertEqual(argv[:12], ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--output-format",
+        self.assertEqual(argv[:12], ["-p", "--model", "claude-sonnet-5-6", "--effort", "low", "--output-format",
                                      "json", "--max-turns", "12", "--restricted", "--tools", "Read,Glob,Grep"])
         self.assertEqual(argv[argv.index("--disallowedTools") + 1], intake.DENIED)
         mcp = Path(argv[argv.index("--mcp-config") + 1])
@@ -293,7 +293,7 @@ class CardRefreshTest(LiaisonCase):
         self.assertIn("Base commit (what the card reflects): none", self.stdin())
         [ev] = self.card_lines()
         self.assertTrue(ev.endswith(f"card project=acme refreshed base=none head={sha[:7]} "
-                                    "sections=Purpose,Recent-changes model=claude-sonnet-5-5 cost=0.42 turns=12"), ev)
+                                    "sections=Purpose,Recent-changes model=claude-sonnet-5-6 cost=0.42 turns=12"), ev)
 
     def test_fresh_when_nothing_landed_since_the_base(self):
         self.refreshed()
@@ -325,7 +325,7 @@ class CardRefreshTest(LiaisonCase):
         self.assertEqual(code, 0, err)
         self.assertTrue((self.fake / "argv.txt").exists())
         self.assertEqual(self.card(), before)
-        self.assertEqual(out, f"card acme: no user-visible change since {base[:7]} ($0.42, 38 s, claude-sonnet-5-5)\n")
+        self.assertEqual(out, f"card acme: no user-visible change since {base[:7]} ($0.42, 38 s, claude-sonnet-5-6)\n")
         self.assertIn(" unchanged base=", self.card_lines()[-1])
 
     def test_request_holds_commits_since_the_base_and_the_diffstat(self):
@@ -436,7 +436,7 @@ class CardRefreshTest(LiaisonCase):
         self.assertEqual(code, 0, err)
         lines = out.splitlines()
         self.assertEqual(len(lines), 1)
-        self.assertTrue(lines[0].startswith(f"{self.claude} -p --model claude-sonnet-5-5 "), out)
+        self.assertTrue(lines[0].startswith(f"{self.claude} -p --model claude-sonnet-5-6 "), out)
         self.assertIn("card-acme@<started_ns>.json", out)
         self.assertEqual(err, f"[dry-run] cwd {self.repo}; stdin: card refresh request (base none, 0 commits); "
                               "timeout 100s; writes nothing\n")

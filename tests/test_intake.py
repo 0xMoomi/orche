@@ -124,7 +124,7 @@ class IntakeRunTest(IntakeCase):
                            "design": "Tokens live in `src/theme/`."}))
         code, out, err = self.orche("intake", "acme")
         self.assertEqual(code, 0, err)
-        self.assertEqual(out.splitlines()[0], "intake acme: 3 divisions, $0.42, 38 s (claude-sonnet-5-5)")
+        self.assertEqual(out.splitlines()[0], "intake acme: 3 divisions, $0.42, 38 s (claude-sonnet-5-6)")
         sha7, today = head(self.repo)[:7], dt.date.today().isoformat()
         build = self.context("build").read_text()
         self.assertEqual(build, f"# Context for Build: intake at {sha7}, {today}\n\n"
@@ -148,7 +148,7 @@ class IntakeRunTest(IntakeCase):
         stamp = self.stamp()
         self.assertEqual(set(stamp), {"head", "date", "model", "cost_usd", "duration_s", "divisions", "turns"})
         self.assertEqual((stamp["head"], stamp["model"], stamp["cost_usd"], stamp["duration_s"], stamp["turns"]),
-                         (head(self.repo), "claude-sonnet-5-5", 0.42, 38.0, 12))
+                         (head(self.repo), "claude-sonnet-5-6", 0.42, 38.0, 12))
         self.assertEqual(stamp["divisions"], ["research", "build", "design"])     # registry.divisions_of order
         self.assertEqual(self.fake.joinpath("cwd.txt").read_text().strip(), str(self.repo))
 
@@ -156,7 +156,7 @@ class IntakeRunTest(IntakeCase):
         self.reply(answer({}))
         self.assertEqual(self.orche("intake", "acme")[0], 0)
         argv = self.argv()
-        self.assertEqual(argv[:12], ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--output-format",
+        self.assertEqual(argv[:12], ["-p", "--model", "claude-sonnet-5-6", "--effort", "low", "--output-format",
                                      "json", "--max-turns", "30", "--restricted", "--tools", "Read,Glob,Grep"])
         self.assertNotIn("--setting-sources", argv)            # --restricted ignores the settings files
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep")
@@ -315,7 +315,7 @@ class IntakeRunTest(IntakeCase):
         code, out, err = self.orche("--dry-run", "intake", "acme")
         self.assertEqual(code, 0)
         line = out.strip()
-        self.assertTrue(line.startswith(f"{self.claude} -p --model claude-sonnet-5-5 "))
+        self.assertTrue(line.startswith(f"{self.claude} -p --model claude-sonnet-5-6 "))
         self.assertIn("intake-acme@<started_ns>.json", line)
         self.assertIn("[dry-run] cwd", err)
         self.assertFalse((self.fake / "argv.txt").exists())
@@ -508,7 +508,7 @@ class InitIntakeTest(FakeClaudeMixin, test_hr.HrCase):
         code, out, err = self.orche("init", "Acme Shop", "--divisions", "build,gtm",
                                     "--custom", "design=Design:Owns the visual design system.")
         self.assertEqual(code, 0, err)
-        self.assertEqual(out.splitlines()[-4], "intake acme-shop: 3 divisions, $0.42, 38 s (claude-sonnet-5-5)")
+        self.assertEqual(out.splitlines()[-4], "intake acme-shop: 3 divisions, $0.42, 38 s (claude-sonnet-5-6)")
         self.assertEqual(out.splitlines()[-3], "Main is open in the main-acme-shop tab with the setup summary; from here on, talk to Main there.")
         self.assertIn("- design (Design, custom): Owns the visual design system.", self.stdin())
         for name in ("build", "gtm", "design"):
@@ -616,7 +616,7 @@ class InitIntakeTest(FakeClaudeMixin, test_hr.HrCase):
             code, out, err = self.orche("init", "Acme Shop", "--divisions", "build")
         self.assertEqual(code, 0, err)
         self.assertIn("usually under a minute; Ctrl-C skips it", err)
-        self.assertRegex(err, r"intake running… \d+ s \(claude-sonnet-5-5\)\n")
+        self.assertRegex(err, r"intake running… \d+ s \(claude-sonnet-5-6\)\n")
         self.assertTrue(out.splitlines()[-4].startswith("intake acme-shop: 1 division, $0.42"))
 
     def test_a_failed_intake_never_fails_init(self):
@@ -644,7 +644,7 @@ class InitIntakeTest(FakeClaudeMixin, test_hr.HrCase):
 
 class InitClosesItsWindowTest(FakeClaudeMixin, test_hr.HrCase):
     """A first live init posts Main the setup result and closes the one pane it ran from, last."""
-    INTAKE = "intake acme-shop: 2 divisions, $0.42, 38 s (claude-sonnet-5-5)"
+    INTAKE = "intake acme-shop: 2 divisions, $0.42, 38 s (claude-sonnet-5-6)"
 
     def setUp(self):
         super().setUp()
@@ -677,7 +677,7 @@ class InitClosesItsWindowTest(FakeClaudeMixin, test_hr.HrCase):
         self.assertEqual(out.splitlines()[-1], "closing the window that ran init")
         lines = self.note()
         self.assertEqual(lines[0], "setup done: acme-shop registered with 2 divisions: build (claude-opus-5-6); "
-                                   "gtm (claude-sonnet-5-5)")
+                                   "gtm (claude-sonnet-5-6)")
         self.assertEqual(lines[1], self.INTAKE)
         self.assertTrue(lines[2].startswith("workspaces: ") and lines[2].endswith("/div-<division>; nothing is "
                                                                                  "committed to the repository"))
@@ -685,14 +685,14 @@ class InitClosesItsWindowTest(FakeClaudeMixin, test_hr.HrCase):
         self.assertEqual(len(lines), inbox.MAX_LINES)
         text = self.report().read_text()
         self.assertTrue(text.startswith(f"# Orche is set up: acme-shop\n\n```text\n{guide.banner()}\n```\n\n"
-                                        "- Divisions: build (claude-opus-5-6); gtm (claude-sonnet-5-5)\n"), text)
+                                        "- Divisions: build (claude-opus-5-6); gtm (claude-sonnet-5-6)\n"), text)
         for part in ("- Agents: 2 divisions, resting: no tab and no cost until Main hands one work. Work Main hands a "
                      "resting division runs in the background in its workspace, with no tab; its tab opens when it "
                      'staffs workers (Build does, for code) or when you say "wake <division>", and it rests again when '
                      'you say "put <division> to sleep". Each unit of work adds one worker while it runs; up to 4 run at '
                      "once (custom).\n",
                      "- Intake: read the repository once and wrote the project card and the division charters "
-                     "(claude-sonnet-5-5, $0.42, 38 s).\n",
+                     "(claude-sonnet-5-6, $0.42, 38 s).\n",
                      "nothing is committed to the repository; Orche's own files are excluded from git\n",
                      "\n## Running now\n\n- Heartbeat: every 300 s (the reconcile job): ",
                      "\n- Notifications: Orca shows one when Main finishes a reply; ",

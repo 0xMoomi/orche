@@ -899,7 +899,7 @@ class ClosedUnitTest(ReconcileCase):
         self.pointer("div-acme-shop-build", 12, unit="u3", **{"from": "feat-acme-shop-checkout"})
 
     def test_a_dormant_claude_head_with_a_live_worker_is_woken_for_its_report(self):
-        self.dormant_build("claude-sonnet-5-5")
+        self.dormant_build("claude-sonnet-5-6")
         got = self.run_at(0)[1]
         self.assertTrue(got and got[0].startswith("wake div-acme-shop-build pane"), got)
         self.assertEqual(self.woke, ["div-acme-shop-build"])

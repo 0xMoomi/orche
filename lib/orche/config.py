@@ -60,11 +60,11 @@ DEFAULTS = {
     # runs it at the end and `orche janitor run` refreshes a stamped project once HEAD moved
     # refresh_commits commits or the stamp is refresh_days old (`orche intake` itself always runs).
     # timeout_s 540: a sweep ends inside the Bash tool's 10-minute maximum (/orche-apply).
-    "intake": {"enabled": True, "model": "claude-sonnet-5-5", "effort": "low", "max_turns": 30, "timeout_s": 540,
+    "intake": {"enabled": True, "model": "claude-sonnet-5-6", "effort": "low", "max_turns": 30, "timeout_s": 540,
                "max_chars": 2000, "refresh_commits": 50, "refresh_days": 14},
     # The Liaison (lib/orche/liaison.py): one read-only `claude -p` per `orche ask` and
     # `orche card refresh`; timeout_s 100 ends an ask inside the Bash tool's 2-minute default.
-    "liaison": {"model": "claude-sonnet-5-5", "effort": "low", "max_turns": 12, "timeout_s": 100},
+    "liaison": {"model": "claude-sonnet-5-6", "effort": "low", "max_turns": 12, "timeout_s": 100},
     # The wake (R-INBOX-4): posting a waking pointer starts `orche nudge <recipient>`, which types
     # `[orche] inbox: new reports` into the recipient's idle pane. false: reports wait for a prompt.
     # quiet_s: the nudger waits until the newest waking pointer is this old (one wake per burst),
@@ -103,7 +103,7 @@ DEFAULTS = {
     # deep_lines: a change with more added and removed product lines (docs, lockfiles and tests not
     # counted), or a high-risk path, names the one fact it is
     # safe because of and a test in the PR proves it (lib/orche/review/__init__.py: deep).
-    "review": {"order": ["codex", "claude-opus-5-6", "claude-sonnet-5-5"],
+    "review": {"order": ["codex", "claude-opus-5-6", "claude-sonnet-5-6"],
                "rounds": 2, "build": True, "pane_lines": 400, "deep_lines": 400},
     # The tier ladder: a run's model and effort by TIER and vendor ("division": the unit's own model).
     "ladder": {"escalate": True,
@@ -140,7 +140,7 @@ DEFAULTS = {
                      "label": "R&D",
                      "desc": "prototypes and technical spikes",
                      "why": "prototypes and spikes: the strongest reasoning"},
-        "research": {"model": "claude-sonnet-5-5", "effort": "medium", "charter": None,
+        "research": {"model": "claude-sonnet-5-6", "effort": "medium", "charter": None,
                      "label": "Research",
                      "desc": "market, users, competitors",
                      "why": "reading and sourced summaries at half Opus's price"},
@@ -148,11 +148,11 @@ DEFAULTS = {
                      "label": "Build",
                      "desc": "integrates features, owns the ledger, opens PRs",
                      "why": "integration, tests and the ledger: correctness first (codex for a second vendor on code)"},
-        "gtm":      {"model": "claude-sonnet-5-5", "effort": "medium", "charter": None,
+        "gtm":      {"model": "claude-sonnet-5-6", "effort": "medium", "charter": None,
                      "label": "GTM",
                      "desc": "launch, content, growth",
                      "why": "launch copy and content: writing quality at Sonnet's price"},
-        "ops":      {"model": "claude-sonnet-5-5", "effort": "medium", "charter": None,
+        "ops":      {"model": "claude-sonnet-5-6", "effort": "medium", "charter": None,
                      "label": "Ops",
                      "desc": "deploy and operate (dormant until stage public)",
                      "why": "runbooks and checklists; risky steps are owner-gated anyway"},
@@ -163,7 +163,7 @@ DEFAULTS = {
                      "charter": "Design owns the product's user interface and experience: flows, layouts, visual style "
                                 "and design reviews of what Build ships. It drafts options with their reasons, prototypes "
                                 "one when that settles a question, and hands Build concrete specs."},
-        "content":  {"model": "claude-sonnet-5-5", "effort": "medium",
+        "content":  {"model": "claude-sonnet-5-6", "effort": "medium",
                      "label": "Content",
                      "desc": "blog posts, docs and social copy",
                      "why": "writing at Sonnet's price",
@@ -182,7 +182,7 @@ DEFAULTS = {
         "catalog": {
             "claude-opus-5-6":   {"label": "Opus 5.6", "cost": 3,
                                   "desc": "the strongest reasoning"},
-            "claude-sonnet-5-5": {"label": "Sonnet 5.5", "cost": 2,
+            "claude-sonnet-5-6": {"label": "Sonnet 5.6", "cost": 2,
                                   "desc": "fast and capable at half Opus's price"},
             "codex":             {"label": "Codex", "cost": 3,
                                   "desc": "OpenAI Codex's default model: a second vendor, headless only"},

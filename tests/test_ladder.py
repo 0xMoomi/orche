@@ -9,7 +9,7 @@ from orche import brief, config, dispatch, ladder, registry, roster
 from test_runner import COMMIT, ROW, RunnerCase
 
 CFG = {"ladder": config.DEFAULTS["ladder"]}
-OPUS, SONNET, HAIKU, FABLE = "claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"
+OPUS, SONNET, HAIKU, FABLE = "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-1"
 
 
 class RungTest(unittest.TestCase):

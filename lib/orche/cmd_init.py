@@ -584,7 +584,7 @@ def _intake(args, reg, key, root, names):
                                                                      "reason": "the repository is empty"}
     if args.dry_run:
         return f"would run: orche intake {key}", {"status": "dry-run"}
-    model = intake.settings(cfg).get("model") or "claude-sonnet-5-5"
+    model = intake.settings(cfg).get("model") or "claude-sonnet-5-6"
     print(f"intake {key}: sweeping {root} (headless, read-only, {model}; usually under a minute; "
           "Ctrl-C skips it, `--no-intake` turns it off)…", file=sys.stderr, flush=True)
     try:

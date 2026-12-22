@@ -32,7 +32,7 @@ class Rung(NamedTuple):
 
 
 def full_id(model) -> str:
-    """A Claude alias as its full id (`sonnet` -> claude-sonnet-5-5, `fable` -> claude-fable-5-2); anything
+    """A Claude alias as its full id (`sonnet` -> claude-sonnet-5-6, `fable` -> claude-fable-5-2); anything
     else as given."""
     return vendors.ALIASES.get(model, model)
 

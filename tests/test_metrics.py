@@ -86,6 +86,7 @@ class MetricsTest(support.TempHomeCase):
 
     def test_cache_writes_priced_by_ttl(self):
         self.assertEqual(metrics.PRICES["claude-opus-5-6"], metrics.PRICES["claude-opus-5-5"])   # the same list price
+        self.assertEqual(metrics.PRICES["claude-sonnet-5-6"], metrics.PRICES["claude-sonnet-5-5"])
         row = metrics.PRICES["claude-opus-5-5"]
         self.assertEqual((row["cache_write"], row["cache_write_1h"]), (row["input"] * 1.25, row["input"] * 2))
         split = {"cache_creation_input_tokens": 3_000_000,
