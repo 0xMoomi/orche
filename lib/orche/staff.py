@@ -21,9 +21,9 @@ Home: its own Orca workspace nested under Main in the sidebar, like a division's
 named WORKTREE (`staff`, beside the divisions' `div-<d>`), found in `orca worktree list` or created the
 first time that Staff opens, as a child of the project's main worktree (hr/onboarding.create_worktree, as a
 division's; a failed listing creates nothing, so never a second one). The pane is its own terminal there,
-titled with its session, running `--model claude-opus-5-5 --effort medium` (the same `--effort` flag
+titled with its session, running `--model claude-opus-5-6 --effort medium` (the same `--effort` flag
 headless runs pass); MAIN_MODEL and MAIN_EFFORT, next to them, are a Main pane's default
-(`--model claude-opus-5-5 --effort xhigh`; a project's registry `main` record overrides them, main_model). Staff never works in that worktree: it reads the project's
+(`--model claude-opus-5-6 --effort xhigh`; a project's registry `main` record overrides them, main_model). Staff never works in that worktree: it reads the project's
 current files in the main checkout, named in its SessionStart text. Its transcripts sit in that worktree's
 Claude project dir: the project's `spent today` reads the main checkout's and its units' dirs only, so it
 leaves Staff out, and `orche metrics` counts it with every transcript.
@@ -60,8 +60,8 @@ from . import cmdscan
 
 PREFIX = "staff-"         # + the project key: the session, title and inbox folder of its Staff
 WORKTREE = "staff"        # the Staff workspace: the Orca worktree name, and the branch when Orca names none
-MODEL, EFFORT = "claude-opus-5-5", "medium"
-MAIN_MODEL, MAIN_EFFORT = "claude-opus-5-5", "xhigh"   # a Main pane's default (hr/panes.pane_command)
+MODEL, EFFORT = "claude-opus-5-6", "medium"
+MAIN_MODEL, MAIN_EFFORT = "claude-opus-5-6", "xhigh"   # a Main pane's default (hr/panes.pane_command)
 DENY = ("[orche] Staff changes nothing here (read-only git and gh commands only): run it as an errand "
         "(orche errand) or hand it to Main (orche errand --main).")
 PER_PROJECT = 6            # exchanges per project at SessionStart

@@ -91,7 +91,7 @@ def _check_pin(r, t, block, cfg, prior=None) -> None:
     from . import ladder
     escalation = (block.kind == "amend" and prior is not None and brief.cause(block.note) == "defect"
                   and "defect" in brief.causes(prior.folder).values())
-    err = ladder.pin_error(cfg, pin, vendors.of(r.reg, t) if t.owns_worktree else "claude-opus-5-5", t.session,
+    err = ladder.pin_error(cfg, pin, vendors.of(r.reg, t) if t.owns_worktree else "claude-opus-5-6", t.session,
                            escalation=escalation)
     if err:
         raise brief.Refusal(f"{brief.REFUSE}{err}")

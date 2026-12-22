@@ -103,7 +103,7 @@ DEFAULTS = {
     # deep_lines: a change with more added and removed product lines (docs, lockfiles and tests not
     # counted), or a high-risk path, names the one fact it is
     # safe because of and a test in the PR proves it (lib/orche/review/__init__.py: deep).
-    "review": {"order": ["codex", "claude-opus-5-5", "claude-sonnet-5-5"],
+    "review": {"order": ["codex", "claude-opus-5-6", "claude-sonnet-5-5"],
                "rounds": 2, "build": True, "pane_lines": 400, "deep_lines": 400},
     # The tier ladder: a run's model and effort by TIER and vendor ("division": the unit's own model).
     "ladder": {"escalate": True,
@@ -136,7 +136,7 @@ DEFAULTS = {
     # (English; Main translates for the owner), and a charter for a kind that is not standard (`hr add <p> design`).
     # Override one entry here.
     "kinds": {
-        "rnd":      {"model": "claude-opus-5-5",   "effort": "high",   "charter": None,
+        "rnd":      {"model": "claude-opus-5-6",   "effort": "high",   "charter": None,
                      "label": "R&D",
                      "desc": "prototypes and technical spikes",
                      "why": "prototypes and spikes: the strongest reasoning"},
@@ -144,7 +144,7 @@ DEFAULTS = {
                      "label": "Research",
                      "desc": "market, users, competitors",
                      "why": "reading and sourced summaries at half Opus's price"},
-        "build":    {"model": "claude-opus-5-5",   "effort": "medium", "charter": None,
+        "build":    {"model": "claude-opus-5-6",   "effort": "medium", "charter": None,
                      "label": "Build",
                      "desc": "integrates features, owns the ledger, opens PRs",
                      "why": "integration, tests and the ledger: correctness first (codex for a second vendor on code)"},
@@ -156,7 +156,7 @@ DEFAULTS = {
                      "label": "Ops",
                      "desc": "deploy and operate (dormant until stage public)",
                      "why": "runbooks and checklists; risky steps are owner-gated anyway"},
-        "design":   {"model": "claude-opus-5-5",   "effort": "high",
+        "design":   {"model": "claude-opus-5-6",   "effort": "high",
                      "label": "Design",
                      "desc": "UI, UX and visual design; design reviews",
                      "why": "design calls: the strongest reasoning",
@@ -170,7 +170,7 @@ DEFAULTS = {
                      "charter": "Content writes the product's words: blog posts, docs, release notes and social copy in "
                                 "the product's voice, from facts the other divisions provide. Nothing is published without "
                                 "the owner's approval."},
-        "custom":   {"model": "claude-opus-5-5",   "effort": "high",
+        "custom":   {"model": "claude-opus-5-6",   "effort": "high",
                      "why": "an unknown charter: the strongest model"},
     },
     # Models (lib/orche/vendors.py). catalog: the models `orche hr choices` offers, with their label,
@@ -180,7 +180,7 @@ DEFAULTS = {
     # model), for the spend of a Codex run.
     "models": {
         "catalog": {
-            "claude-opus-5-5":   {"label": "Opus 5.5", "cost": 3,
+            "claude-opus-5-6":   {"label": "Opus 5.6", "cost": 3,
                                   "desc": "the strongest reasoning"},
             "claude-sonnet-5-5": {"label": "Sonnet 5.5", "cost": 2,
                                   "desc": "fast and capable at half Opus's price"},
@@ -188,7 +188,7 @@ DEFAULTS = {
                                   "desc": "OpenAI Codex's default model: a second vendor, headless only"},
             "claude-fable-5-2":  {"label": "Fable 5.2", "cost": 3,
                                   "desc": "the most capable model, for work where rework costs more than tokens; "
-                                          "twice Opus 5.5's price per token"},
+                                          "twice Opus 5.6's price per token"},
         },
         "codex_bin": "codex",
         "codex_sandbox": "workspace-write",

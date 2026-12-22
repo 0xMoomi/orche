@@ -84,7 +84,7 @@ class ArgvTest(unittest.TestCase):
         self.assertEqual(json.loads(entry.split("=", 1)[1]), list(roots))
 
     def test_invalid_calls_raise(self):
-        for bad in ({"model": "claude-opus-5-5"}, {"model": "codex:"}, {"effort": "max"},
+        for bad in ({"model": "claude-opus-5-6"}, {"model": "codex:"}, {"effort": "max"},
                     {"sandbox": "read-only"}, {"timeout": 0}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 codex.argv(call(**bad), {})

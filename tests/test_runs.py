@@ -98,7 +98,7 @@ def old_finished(job, call, res, data, model, started, finished, code, error, st
 
 class RecordTest(unittest.TestCase):
     JOB = SimpleNamespace(unit="u-1", project="acme", to="div-acme-build", worktree=Path("/w/acme-build"),
-                          branch="build", tier="standard", model="claude-opus-5-5", effort="medium")
+                          branch="build", tier="standard", model="claude-opus-5-6", effort="medium")
     NOW, LATER = "2026-10-20T09:00:00+00:00", "2026-10-20T09:05:00+00:00"
 
     def same(self, old, new):
@@ -135,7 +135,7 @@ class RecordTest(unittest.TestCase):
         j, call = self.JOB, SimpleNamespace(model="claude-sonnet-5-5", effort="high")
         base = {"unit": "u-1", "project": "acme", "to": "div-acme-build", "worktree": "/w/acme-build",
                 "branch": "build", "tier": "standard"}
-        self.assertEqual(runner.who(j), {**base, "model": "claude-opus-5-5", "vendor": "claude", "effort": "medium"})
+        self.assertEqual(runner.who(j), {**base, "model": "claude-opus-5-6", "vendor": "claude", "effort": "medium"})
         self.assertEqual(runner.who(j, call), {**base, "model": "claude-sonnet-5-5", "vendor": "claude",
                                                "effort": "high"})
         codex_call = SimpleNamespace(model="codex:gpt-6.1-sol", effort="low")
@@ -371,7 +371,7 @@ class LockIdentityTest(RunnerCase):
         """A lock written before `timeout_s`: the default TIMEBOX + grace (31 minutes, $7.75)."""
         self.assertEqual(filing.LOST_TIMEOUT_S, runner.DEFAULT_TIMEBOX_S + runner.GRACE_S)
         unit = self.brief()
-        self.put_lock(unit, rev=1, tier="standard", model="claude-opus-5-5", vendor="claude", effort="medium",
+        self.put_lock(unit, rev=1, tier="standard", model="claude-opus-5-6", vendor="claude", effort="medium",
                       worktree=str(self.wt), branch="build")
         [act] = runs.reconcile(registry.load(), "acme", budget_s=10.0)
         self.assertEqual(act["action"], "reconciled")

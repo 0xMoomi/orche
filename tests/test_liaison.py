@@ -158,11 +158,11 @@ class AskTest(LiaisonCase):
         self.assertNotIn("SECRET", self.events())
 
     def test_config_overrides_the_worker(self):
-        self.setup_fake({"liaison": {"model": "claude-opus-5-5", "effort": "medium", "max_turns": 5,
+        self.setup_fake({"liaison": {"model": "claude-opus-5-6", "effort": "medium", "max_turns": 5,
                                      "timeout_s": 30}})
         self.reply("ok")
         self.assertEqual(self.orche("ask", "acme", "what?")[0], 0)
-        self.assertEqual(self.argv()[:9], ["-p", "--model", "claude-opus-5-5", "--effort", "medium",
+        self.assertEqual(self.argv()[:9], ["-p", "--model", "claude-opus-5-6", "--effort", "medium",
                                            "--output-format", "json", "--max-turns", "5"])
         self.setup_fake({"liaison": {"effort": "huge"}})
         code, out, err = self.orche("ask", "acme", "what?")

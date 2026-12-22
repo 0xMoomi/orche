@@ -106,7 +106,7 @@ class IntakeCase(FakeClaudeMixin, support.TempHomeCase):
                                  "last_activity": "2026-10-01T00:00:00+00:00"}
                           for name in ("build", "research", "design")},
             "custom_divisions": {"design": {"label": "Design", "charter": "Owns the visual design system.",
-                                            "model": "claude-opus-5-5", "effort": "high"}}}
+                                            "model": "claude-opus-5-6", "effort": "high"}}}
         registry.save(reg)
         self.setup_fake()
 
@@ -229,7 +229,7 @@ class IntakeRunTest(IntakeCase):
     def test_request_stays_within_12_kb_with_long_charters(self):
         reg = registry.load()
         reg["projects"]["acme"]["custom_divisions"].update({
-            f"c{i}": {"label": f"C{i}", "charter": "x" * 400, "model": "claude-opus-5-5", "effort": "high"} for i in range(30)})
+            f"c{i}": {"label": f"C{i}", "charter": "x" * 400, "model": "claude-opus-5-6", "effort": "high"} for i in range(30)})
         for i in range(30):
             reg["projects"]["acme"]["divisions"][f"c{i}"] = dict(reg["projects"]["acme"]["divisions"]["design"])
         registry.save(reg)
@@ -676,7 +676,7 @@ class InitClosesItsWindowTest(FakeClaudeMixin, test_hr.HrCase):
         self.assertEqual(self.calls[-1][1:3], ["terminal", "close"])
         self.assertEqual(out.splitlines()[-1], "closing the window that ran init")
         lines = self.note()
-        self.assertEqual(lines[0], "setup done: acme-shop registered with 2 divisions: build (claude-opus-5-5); "
+        self.assertEqual(lines[0], "setup done: acme-shop registered with 2 divisions: build (claude-opus-5-6); "
                                    "gtm (claude-sonnet-5-5)")
         self.assertEqual(lines[1], self.INTAKE)
         self.assertTrue(lines[2].startswith("workspaces: ") and lines[2].endswith("/div-<division>; nothing is "
@@ -685,7 +685,7 @@ class InitClosesItsWindowTest(FakeClaudeMixin, test_hr.HrCase):
         self.assertEqual(len(lines), inbox.MAX_LINES)
         text = self.report().read_text()
         self.assertTrue(text.startswith(f"# Orche is set up: acme-shop\n\n```text\n{guide.banner()}\n```\n\n"
-                                        "- Divisions: build (claude-opus-5-5); gtm (claude-sonnet-5-5)\n"), text)
+                                        "- Divisions: build (claude-opus-5-6); gtm (claude-sonnet-5-5)\n"), text)
         for part in ("- Agents: 2 divisions, resting: no tab and no cost until Main hands one work. Work Main hands a "
                      "resting division runs in the background in its workspace, with no tab; its tab opens when it "
                      'staffs workers (Build does, for code) or when you say "wake <division>", and it rests again when '

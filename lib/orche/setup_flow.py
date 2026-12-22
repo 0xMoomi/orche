@@ -229,7 +229,7 @@ def models(setup: dict, existing=None, cfg=None) -> dict:
 
 def summary(setup: dict, *, new: int, registered: bool, wake=(), models=None) -> str:
     """`Summary: build, gtm, design(custom) · stage building · 3 worktrees · pane main
-    · models: build claude-opus-5-5, …` (`models`: {division: model}, see models())."""
+    · models: build claude-opus-5-6, …` (`models`: {division: model}, see models())."""
     divs = ", ".join(d + ("(custom)" if d in setup["custom"] else "") for d in names(setup)) or "no divisions"
     worktrees = f"{new} {'new ' if registered else ''}worktree{'' if new == 1 else 's'}"
     line = f"Summary: {divs} · stage {setup['stage']} · {worktrees} · pane main"

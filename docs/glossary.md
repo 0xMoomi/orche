@@ -142,7 +142,7 @@ _Avoid_: division type, template.
 What `orche hr choices` prints: the owner's setup questions (`ask.add`, `ask.change`, `ask.model`, `ask.setup`, `ask.pick`), each an AskUserQuestion `tool` plus `values` mapping each label to what Main passes to `orche hr`.
 _Avoid_: menu, picker config.
 **Model string**:
-What a division records as its model: a Claude id (`claude-opus-5-5`, aliases such as `sonnet`), `codex` or `codex:<model id>`; any other `prefix:` is refused (R-MODEL-1). No effort is stored with it.
+What a division records as its model: a Claude id (`claude-opus-5-6`, aliases such as `sonnet`), `codex` or `codex:<model id>`; any other `prefix:` is refused (R-MODEL-1). No effort is stored with it.
 _Avoid_: model name (the catalog label is the name shown to the owner).
 
 **Choice dialog**:

@@ -3,7 +3,7 @@ name and Main's rules, whose result comes back to Staff (`orche errand`, lib/orc
 
 The errand unit: a unit folder whose BRIEF.md is `to` and `from` `staff-<p>` (TIER standard, TIMEBOX 10m by
 default, at most TIMEBOX_MAX_S), its own lineage. The runner takes the Staff pseudo-member (member()): it works
-in the main checkout on Opus 5.5 at medium with the errand persona (PERSONA) and footer (FOOTER), and files
+in the main checkout on Opus 5.6 at medium with the errand persona (PERSONA) and footer (FOOTER), and files
 its result to `staff-<p>` (`via: runner`, never quiet). Its state is derived (state()): running, waiting,
 answered, needs-main, needs-owner, failed, handed, dropped, lost.
 

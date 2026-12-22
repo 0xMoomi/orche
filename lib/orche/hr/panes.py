@@ -116,7 +116,7 @@ def pane_command(session, *, resume, cwd=None, proj=None) -> str:
 
     A Main pane (`main-<project>`, fresh or resumed) also passes `--model <m> --effort <e>`: the project's
     setting (`proj`: its registry entry; staff.main_model, set by `orche hr model <project> main`), by default
-    `--model claude-opus-5-5 --effort xhigh` (staff.MAIN_MODEL, staff.MAIN_EFFORT): Opus 5.5 starts at medium
+    `--model claude-opus-5-6 --effort xhigh` (staff.MAIN_MODEL, staff.MAIN_EFFORT): Opus 5.6 starts at medium
     effort, and a top-level `effortLevel` in the user's settings does not reach it. Claude Code ranks a level
     or model picked in the session (`/effort`, `/model`) above the flags, so the owner's own choice still wins
     in that pane.

@@ -321,12 +321,12 @@ class ReviewTableTest(support.TempHomeCase):
 
     def test_same_vendor_pre_review_needs_fallback(self):
         with self.assertRaisesRegex(ledger.LedgerError, "writer's vendor"):
-            self.row(model="claude-sonnet-5-5", writer_model="claude-opus-5-5")
-        self.assertEqual(self.row(model="claude-sonnet-5-5", writer_model="claude-opus-5-5",
+            self.row(model="claude-sonnet-5-5", writer_model="claude-opus-5-6")
+        self.assertEqual(self.row(model="claude-sonnet-5-5", writer_model="claude-opus-5-6",
                                   note="fallback: codex down")["model"], "claude-sonnet-5-5")
         # a build review, or no second vendor, is not held to it
-        self.row(kind="build", model="claude-sonnet-5-5", writer_model="claude-opus-5-5")
-        self.row(model="claude-sonnet-5-5", writer_model="claude-opus-5-5", second_vendor=False)
+        self.row(kind="build", model="claude-sonnet-5-5", writer_model="claude-opus-5-6")
+        self.row(model="claude-sonnet-5-5", writer_model="claude-opus-5-6", second_vendor=False)
 
     def test_record_and_find(self):
         ledger.record_review("acme", "pre", "12", self.SHA, "pass", "review/x.md", "codex-review", "gpt-5.5",

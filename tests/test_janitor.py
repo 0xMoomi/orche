@@ -30,7 +30,7 @@ def iso(days_ago):
 
 def div(status, wt, session, days_ago, **extra):
     return {"status": status, "worktree": f"repo-acme::{wt}", "branch": f"div/{session}", "session": session,
-            "model": "claude-opus-5-5", "last_activity": iso(days_ago), **extra}
+            "model": "claude-opus-5-6", "last_activity": iso(days_ago), **extra}
 
 
 class JanitorCase(support.TempHomeCase):

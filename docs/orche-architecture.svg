@@ -42,7 +42,7 @@
 
   <!-- Main -->
   <rect x="200" y="146" width="380" height="72" rx="10" fill="#0f2340" stroke="#4493f8" stroke-width="1.4"/>
-  <text x="216" y="168" class="b">Main · Opus 5.5 xhigh · an Orca tab in the project folder</text>
+  <text x="216" y="168" class="b">Main · Opus 5.6 xhigh · an Orca tab in the project folder</text>
   <text x="216" y="187" class="s">keeps one long conversation with you; turns your words</text>
   <text x="216" y="204" class="s">into briefs and hands them out; never edits code</text>
 

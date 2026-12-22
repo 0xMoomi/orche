@@ -596,7 +596,7 @@ class DivisionsTest(test_hr.HrCase):
         self.assertEqual([(e["type"], e["project"], e["unit"], e["by"]) for e in reg["events"]],
                          [("create", "acme-shop", "build", "user"), ("create", "acme-shop", "gtm", "user")])
         self.assertEqual(self.log_lines(),
-                         ["init acme-shop (repo repo-acme) by user", "create div-acme-shop-build (active) by user on claude-opus-5-5",
+                         ["init acme-shop (repo repo-acme) by user", "create div-acme-shop-build (active) by user on claude-opus-5-6",
                           "create div-acme-shop-gtm (dormant) by user on claude-sonnet-5-5"])
         self.assertEqual(self.refresh.call_count, 3)
         self.assertEqual(self.notes, [])
@@ -616,7 +616,7 @@ class DivisionsTest(test_hr.HrCase):
     def test_resume_saves_before_logging(self):  # T3 nit: a resumed init with new custom definitions
         self.onboard(["build"])
         reg = registry.load()
-        reg["projects"]["acme-shop"]["custom_divisions"] = {"old": {"label": "Old", "charter": "c", "model": "claude-opus-5-5",
+        reg["projects"]["acme-shop"]["custom_divisions"] = {"old": {"label": "Old", "charter": "c", "model": "claude-opus-5-6",
                                                                      "effort": "medium"}}
         self.save(reg)
         order, save, log = [], registry.save, book.log
@@ -654,7 +654,7 @@ class StageSetTest(TransitionsCase):
     def add_ops(self, **kw):
         self.edit(lambda p: p["divisions"].__setitem__("ops", {
             "status": "dormant", "worktree": "repo-acme::/srv/orca/acme-shop-ops", "branch": "div/ops",
-            "session": "div-acme-shop-ops", "model": "claude-opus-5-5",
+            "session": "div-acme-shop-ops", "model": "claude-opus-5-6",
             "last_activity": test_hr.ago(days=1), "gated_by_stage": True, **kw}))
 
     def stage(self, stage, **kw):

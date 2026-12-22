@@ -28,8 +28,8 @@ my-app                                   (Orca repo)
 Pane titles equal Claude Code session names. Orche starts a division or feature pane with
 `PATH=<plugin>/bin:$PATH ORCHE_SESSION=<session> claude --permission-mode bypassPermissions --name <session>`
 (or `--resume <session id>` on wake), and the Main pane with the same command plus
-`--model claude-opus-5-5 --effort xhigh` (since 0.6.0 Main also starts in bypass, like every pane), so hooks know the pane's role and `orche` is on the pane's PATH. The Staff pane runs the same command with
-`--model claude-opus-5-5 --effort medium`. `orche init` creates the division worktrees; `orche feat new` creates
+`--model claude-opus-5-6 --effort xhigh` (since 0.6.0 Main also starts in bypass, like every pane), so hooks know the pane's role and `orche` is on the pane's PATH. The Staff pane runs the same command with
+`--model claude-opus-5-6 --effort medium`. `orche init` creates the division worktrees; `orche feat new` creates
 feature worktrees.
 
 ## Lineage

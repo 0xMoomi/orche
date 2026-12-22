@@ -15,7 +15,7 @@ FEATURE_EFFORT = "medium"   # a feature persona's effort (its model is its divis
 CODEX = "codex"
 VENDORS = ("claude", CODEX)
 # The Claude model aliases and the id each one means (ladder.full_id; `orche hr model` stores the id).
-ALIASES = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "haiku": "claude-haiku-5-5",
+ALIASES = {"sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-6", "haiku": "claude-haiku-5-5",
            "fable": "claude-fable-5-2"}
 DOTS = {1: "●○○", 2: "●●○", 3: "●●●"}
 
@@ -36,14 +36,14 @@ def errors(model, cfg=None) -> list:
     if ":" in model:
         prefix, _, rest = model.partition(":")
         if prefix != CODEX:
-            return [f"unknown vendor {prefix!r} — Claude ids are plain (claude-opus-5-5), "
+            return [f"unknown vendor {prefix!r} — Claude ids are plain (claude-opus-5-6), "
                     "Codex is `codex` or `codex:<model id>`"]
         if not rest:
             return ["codex:<model id> needs a model id after `codex:` (or plain `codex` for Codex's default)"]
         return []
     if model == CODEX or model.startswith("claude-") or model in ALIASES or model in catalog_config(cfg):
         return []
-    return [f"unknown model {model!r} — Claude ids start with claude- (claude-opus-5-5) or are an alias "
+    return [f"unknown model {model!r} — Claude ids start with claude- (claude-opus-5-6) or are an alias "
             f"({', '.join(ALIASES)}), Codex is `codex` or `codex:<model id>`"]
 
 
@@ -210,7 +210,7 @@ def doctor_rows(cfg, reg) -> list:
         which = "is not installed" if avail.state == "absent" else f"does not start ({avail.detail})"
         first = divs[0].split("/", 1)
         return [("WARN", "vendors", f"{', '.join(divs)} run on codex, which {which}: {UPGRADE}, "
-                 f"or move them: orche hr model {first[0]} {first[1]} claude-opus-5-5")]
+                 f"or move them: orche hr model {first[0]} {first[1]} claude-opus-5-6")]
     if avail.state == "absent":
         return [("OK", "vendors", f"claude only; for a second vendor: {INSTALL}")]
     return [("OK", "vendors", f"codex is installed but does not start ({avail.detail}): {UPGRADE}")]

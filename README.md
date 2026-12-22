@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.25.0** (2026-12-22): Opus 5.6 is Orche's Opus: Main, Staff, reviews and the recommended divisions. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.25.0)
 - **0.24.2** (2026-12-22): A branched or renamed Main window stays Main, so a second Main no longer opens. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.24.2)
 - **0.24.1** (2026-12-17): Main stays free for your next request: heavy work (a Fable model, high effort, an execution agent) goes to a unit with that model instead of running inside Main. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.24.1)
-- **0.24.0** (2026-12-17): Hard rules are now settings: workers cannot force-push, push to main or merge, Orche runs VERIFY itself when a worker says done, and every instruction matches the code and current models. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.24.0)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).
@@ -74,7 +74,7 @@ Say it to Main in your own words; Main runs the command.
 | "how much did this cost?" | `orche metrics`: spend by role (Main, each division, workers, Staff) and how much went to re-runs, by cause |
 | "the last report again" | Main writes the final report of the newest finished request again |
 | "stop the morning brief", "start it again" | `orche flow brief off` / `orche flow brief on` |
-| "run Main on Fable", "put Main back on Opus" | `orche hr model <project> main fable --effort high`: the model Main's pane starts on, from its next start. Fable 5.2 costs twice Opus 5.5 per token, so try it on one project and compare the Rework block of `orche metrics` |
+| "run Main on Fable", "put Main back on Opus" | `orche hr model <project> main fable --effort high`: the model Main's pane starts on, from its next start. Fable 5.2 costs twice Opus 5.6 per token, so try it on one project and compare the Rework block of `orche metrics` |
 | "which open PRs touch the payment page?" (said to Staff) | Staff hands it to a background errand (`orche errand`) and the answer arrives in the Staff window by itself; work only Main can do goes to Main (`orche errand --main`) and Main's answer comes back to Staff |
 | "close the staff window", "open the staff window" | `orche sleep staff-<project>` keeps that project's Staff closed until you ask again; `orche wake staff-<project>` opens it |
 | "use Orche's status line", "keep my status line", "turn the status line off" | `orche install --statusline orche`, `keep` or `off`: Orche's line, yours with the project line under it, or yours alone |

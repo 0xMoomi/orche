@@ -16,7 +16,7 @@ from test_hr import HrCase
 OK = vendors.Availability("ok", "codex-cli 0.50.0", "")
 ABSENT = vendors.Availability("absent", "", vendors.INSTALL)
 BROKEN = vendors.Availability("broken", "boom", vendors.UPGRADE)
-OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
+OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-5"
 
 
 def reg(**divs):
@@ -65,12 +65,12 @@ class BuildTest(unittest.TestCase):
                          {"preset": "build", "divisions": ["build", "design", "rnd", "research"],
                           "custom": {"design": {}}})
         self.assertEqual(setup["tool"]["options"][0]["description"],
-                         "build, design, rnd on Opus 5.5 and research on Sonnet 5.5; Build's workers specialise in "
+                         "build, design, rnd on Opus 5.6 and research on Sonnet 5.5; Build's workers specialise in "
                          "front, back and infra. For a product that is being built.")
         self.assertEqual(setup["tool"]["options"][1]["description"],
                          "build, design, rnd, research and gtm. For a service that is live.")
         self.assertEqual(labels(models)[0], "Fitted to each (recommended)")
-        self.assertEqual(models["tool"]["options"][0]["description"], "Build·Design·R&D Opus 5.5, Research Sonnet 5.5")
+        self.assertEqual(models["tool"]["options"][0]["description"], "Build·Design·R&D Opus 5.6, Research Sonnet 5.5")
         std, extra = data["ask"]["pick"]
         self.assertTrue(std["tool"]["multiSelect"])
         self.assertEqual(std["values"], {"Build (recommended)": "build", "Design (recommended)": "design",
@@ -91,13 +91,13 @@ class BuildTest(unittest.TestCase):
     def test_c_gtm_on_opus_offers_sonnet_first_and_keep_last(self):
         data = self.build(reg(gtm={"model": OPUS}, build={"model": OPUS}))
         gtm = data["ask"]["model"]["gtm"]
-        self.assertEqual(gtm["tool"]["question"], "Which model should GTM switch to? (now: Opus 5.5)")
+        self.assertEqual(gtm["tool"]["question"], "Which model should GTM switch to? (now: Opus 5.6)")
         self.assertEqual(labels(gtm), ["Sonnet 5.5 (recommended)", "Codex", "Fable 5.2", "Keep"])
         self.assertEqual(gtm["values"], {"Sonnet 5.5 (recommended)": SONNET, "Codex": "codex",
                                         "Fable 5.2": "claude-fable-5-2", "Keep": None})
         change = data["ask"]["change"]
         self.assertEqual([o["description"] for o in change["tool"]["options"]],
-                         ["now Opus 5.5 (recommended)", "now Opus 5.5 · recommended Sonnet 5.5"])
+                         ["now Opus 5.6 (recommended)", "now Opus 5.6 · recommended Sonnet 5.5"])
 
     def test_d_build_on_its_recommendation_keeps_first(self):
         data = self.build(reg(build={"model": OPUS}))
@@ -106,7 +106,7 @@ class BuildTest(unittest.TestCase):
     def test_e_a_new_kind_and_the_star_entry(self):
         data = self.build(reg(build={}))
         self.assertEqual(data["ask"]["model"]["design"]["tool"]["question"], "Which model should Design run on?")
-        self.assertEqual(labels(data["ask"]["model"]["*"])[0], "Opus 5.5 (recommended)")
+        self.assertEqual(labels(data["ask"]["model"]["*"])[0], "Opus 5.6 (recommended)")
         self.assertEqual(data["custom"]["recommended"], OPUS)
         self.assertIn("2–16 characters", data["custom"]["rules"])
 

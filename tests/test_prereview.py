@@ -27,7 +27,7 @@ from orche.review import pre
 import test_runner
 from test_runner import COMMIT, ROW, SECRET, TURN, RunnerCase
 
-OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
+OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-5"
 STATUS_DONE = "coupon field landed\nSTATUS: done"
 DEEP = ("mkdir -p deploy && seq 1 450 > deploy/run.sh && git add deploy/run.sh\n"
         "git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m deploy\n")
@@ -280,7 +280,7 @@ class DoctorTest(support.TempHomeCase):
         cfg, reg = config.load(), registry.empty()
         with mock.patch.object(doctor.shutil, "which", lambda name: "/usr/local/bin/codex"):
             self.assertEqual(doctor.review_rows(cfg, reg), [(
-                "OK", "review", "cross-check on request · claude → codex · codex → claude-opus-5-5 · head review off "
+                "OK", "review", "cross-check on request · claude → codex · codex → claude-opus-5-6 · head review off "
                                 "· 0 pending")])
         with mock.patch.object(doctor.shutil, "which", lambda name: None):
             [(level, _name, text)] = doctor.review_rows(cfg, reg)

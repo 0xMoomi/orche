@@ -301,7 +301,7 @@ class DryRunArgvTest(RunnerCase):
         before_home, before_repo = digest(self.home), digest(self.repo)
         code, out, err = self.orche("--dry-run", "run", unit)
         self.assertEqual(code, 0, err)
-        argv = self.base(unit, "claude-opus-5-5", "medium", 60, MECH + ",Bash", *RUN_DENY,
+        argv = self.base(unit, "claude-opus-5-6", "medium", 60, MECH + ",Bash", *RUN_DENY,
                          "--append-system-prompt-file", str(persona))
         self.assertEqual(out.splitlines(), [shlex.join(argv)])
         self.assertIn("ORCHE_SESSION=div-acme-build", err)
@@ -427,7 +427,7 @@ class RunTest(RunnerCase):
         self.assertEqual({k: rec[k] for k in ("unit", "to", "model", "cost_usd", "num_turns", "exit_code",
                                               "is_error", "stop_reason", "status", "head_before", "head_sha",
                                               "tier", "pointer_filed")},
-                         {"unit": unit, "to": "div-acme-build", "model": "claude-opus-5-5", "cost_usd": 0.31,
+                         {"unit": unit, "to": "div-acme-build", "model": "claude-opus-5-6", "cost_usd": 0.31,
                           "num_turns": 4, "exit_code": 0, "is_error": False, "stop_reason": "end_turn",
                           "status": "done", "head_before": self.head, "head_sha": new, "tier": "standard",
                           "pointer_filed": True})
@@ -462,8 +462,8 @@ class RunTest(RunnerCase):
         self.assertTrue((self.fake / "path.txt").read_text().startswith(str(support.ROOT / "bin") + ":"))
         self.assertIn("ORCHE_RUNNER=1\n", (self.fake / "env.txt").read_text())
         self.assertEqual(list((self.home / "runner" / "mcp").iterdir()), [])   # the run's own config: gone
-        self.assertIn(f"run unit={unit} to=div-acme-build model=claude-opus-5-5 vendor=claude cost=0.31 turns=4 "
-                      "status=done stop=end_turn rung=standard:claude-opus-5-5:medium attempts=1 escalated=0\n", self.events())
+        self.assertIn(f"run unit={unit} to=div-acme-build model=claude-opus-5-6 vendor=claude cost=0.31 turns=4 "
+                      "status=done stop=end_turn rung=standard:claude-opus-5-6:medium attempts=1 escalated=0\n", self.events())
         self.assertTrue((self.home / "activity" / "div-acme-build").exists())
         self.assertEqual(ptr["via"], "runner")
         self.assertEqual(list((self.home / "runs" / "acme").glob("*.lock")), [])
@@ -699,8 +699,8 @@ class RunTest(RunnerCase):
                          ("failed", "run failed: turn cap reached (61 turns, $1.23) — re-run with a larger TIMEBOX "
                                     "or split the unit"))
         self.assertEqual(self.run_record(unit)["stop_reason"], "error_max_turns")    # not the API's end_turn
-        self.assertIn(f"run unit={unit} to=div-acme-build model=claude-opus-5-5 vendor=claude cost=1.234 turns=61 "
-                      "status=failed stop=error_max_turns rung=standard:claude-opus-5-5:medium attempts=1 escalated=0\n", self.events())
+        self.assertIn(f"run unit={unit} to=div-acme-build model=claude-opus-5-6 vendor=claude cost=1.234 turns=61 "
+                      "status=failed stop=error_max_turns rung=standard:claude-opus-5-6:medium attempts=1 escalated=0\n", self.events())
         other = self.brief()
         self.reply("", is_error=True, subtype="error_during_execution", code=1, cost=None)
         self.orche("run", other)
@@ -720,7 +720,7 @@ class RunTest(RunnerCase):
         self.assertEqual((rec["status"], rec["error"], rec["timeout_s"]), ("failed", "timeout after 1s", 1))
         self.assertEqual((rec["vendor"], rec["cost_usd"], rec["usage"]), ("claude", 0.25, None))  # a reservation, not $0
         [row] = [json.loads(line) for line in (self.home / "runs" / "acme" / "history.jsonl").read_text().splitlines()]
-        self.assertEqual((row["vendor"], row["model"], row["cost_usd"]), ("claude", "claude-opus-5-5", 0.25))
+        self.assertEqual((row["vendor"], row["model"], row["cost_usd"]), ("claude", "claude-opus-5-6", 0.25))
         [ptr] = self.pointers("main-acme")
         self.assertEqual((ptr["status"], ptr["summary"]), ("failed", "run failed: timeout after 1s"))
         self.assertFalse(alive((self.fake / "pid").read_text().strip()))
@@ -880,7 +880,7 @@ class FinishTest(RunnerCase):
         self.assertEqual(ptr["status"], "done")
         self.assertEqual([(h["kind"], h["cost_usd"]) for h in self.history()], [("work", 0.31), ("finish", 0.19)])
         self.assertEqual(self.run_record(unit)["cost_usd"], 0.5)
-        self.assertIn("status=done stop=end_turn rung=standard:claude-opus-5-5:medium attempts=2 escalated=0\n",
+        self.assertIn("status=done stop=end_turn rung=standard:claude-opus-5-6:medium attempts=2 escalated=0\n",
                       self.events())
 
     def test_a_skip_ci_code_commit_is_a_done_gate_gap_and_the_finish_names_it(self):
@@ -1011,7 +1011,7 @@ class RunnerFailureTest(RunnerCase):
         self.assertEqual((ptr["from"], ptr["status"], ptr["summary"]),
                          ("div-acme-build", "failed", "run failed: runner error: OSError: disk full"))
         rec = self.run_record(unit)
-        self.assertEqual((rec["status"], rec["stop_reason"], rec["model"]), ("failed", "error", "claude-opus-5-5"))
+        self.assertEqual((rec["status"], rec["stop_reason"], rec["model"]), ("failed", "error", "claude-opus-5-6"))
         self.assertEqual(list((self.home / "runs" / "acme").glob("*.lock")), [])
 
     def test_headless_run_exception_files_failed_and_releases_the_lock(self):
@@ -1702,7 +1702,7 @@ class GateScopeTest(RunnerCase):
         reg = registry.load()
         reg["projects"]["acme"]["divisions"]["research"] = {
             "status": "active", "worktree": f"repo-acme::{self.root / 'acme-research'}", "branch": "div/research",
-            "session": "div-acme-research", "model": "claude-opus-5-5",
+            "session": "div-acme-research", "model": "claude-opus-5-6",
             "last_activity": "2026-10-15T18:30:00+09:00"}
         registry.save(reg)
         self.git_init(self.root / "acme-research")
@@ -1831,7 +1831,7 @@ class RunAdmissionTest(RunnerCase):
         [ptr] = self.pointers("main-acme")
         self.assertEqual(ptr["status"], "failed")
         self.assertTrue(ptr["summary"].startswith("run failed: runner error: ValueError"), ptr["summary"])
-        self.assertEqual(self.run_record(unit)["model"], "claude-opus-5-5")
+        self.assertEqual(self.run_record(unit)["model"], "claude-opus-5-6")
         code, _, err = self.orche("--dry-run", "run", unit)
         self.assertEqual(code, 1)
         self.assertEqual(len(self.pointers("main-acme")), 1)       # a dry run files nothing

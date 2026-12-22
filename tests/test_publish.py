@@ -186,7 +186,7 @@ class PublishTest(PublishCase):
     def test_no_ai_attribution_line_reaches_the_body(self):
         """Whole lines go: a co-author or `Generated with` line naming an AI tool, a robot-emoji line, a session
         link; a person's co-author line and other text stay."""
-        report = ("report\n\nCo-Authored-By: Claude Opus 5.5 <noreply>\nco-authored-by: Codex <bot>\n"
+        report = ("report\n\nCo-Authored-By: Claude Opus 5.6 <noreply>\nco-authored-by: Codex <bot>\n"
                   "\U0001F916 Generated with [Claude Code](https://example.com/code)\nGenerated with Cursor\n"
                   "  \U0001F916 done\nClaude-Session: https://example.com/s/1\n"
                   "Co-Authored-By: Pat Example <pat>\nGenerated with care by hand\n")
@@ -297,7 +297,7 @@ class TeamFitTest(PublishCase):
         pr = {"baseRefName": "main", "headRefName": "div/build", "state": "OPEN"}
         support.fake_gh(self.gh, {"prs": [
             {**pr, "number": 7, "headRefOid": code, "title": "Add x (DES-4)",
-             "body": f"report\n\nCo-Authored-By: Claude Opus 5.5 <noreply>\ntoken: {token}\n"},
+             "body": f"report\n\nCo-Authored-By: Claude Opus 5.6 <noreply>\ntoken: {token}\n"},
             {**pr, "number": 8, "headRefOid": docs, "headRefName": "docs/x", "title": "Notes", "body": None},
             {**pr, "number": 9, "headRefOid": skip_code, "headRefName": "feat/x", "title": "C [skip ci]", "body": ""}]})
         self.assertEqual(github.merge(self.repo, 7, code), (True, ""))

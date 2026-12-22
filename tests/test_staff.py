@@ -127,7 +127,7 @@ class PaneTest(StaffCase):
         self.assertIn("ORCHE_SESSION=staff-acme ", cmd)
         self.assertIn("CLAUDE_CODE_PROMPT_CACHE_TTL=1h ", cmd)
         self.assertNotIn("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS", cmd)
-        self.assertTrue(cmd.endswith("claude --permission-mode bypassPermissions --model claude-opus-5-5 "
+        self.assertTrue(cmd.endswith("claude --permission-mode bypassPermissions --model claude-opus-5-6 "
                                      "--effort medium --name staff-acme"), cmd)
         mine = self.claude / "projects" / discover.claude_slug(str(self.ws))
         mine.mkdir(parents=True)
@@ -145,7 +145,7 @@ class PaneTest(StaffCase):
         self.assertEqual(term[term.index("--worktree") + 1], f"id:{self.ws_id}")
         self.assertEqual(term[term.index("--title") + 1], "staff-acme")
         self.assertIn("ORCHE_SESSION=staff-acme ", term[term.index("--command") + 1])
-        self.assertIn("--model claude-opus-5-5 --effort medium", term[term.index("--command") + 1])
+        self.assertIn("--model claude-opus-5-6 --effort medium", term[term.index("--command") + 1])
         self.assertEqual(self.reg()["projects"]["acme"]["staff"], {"status": "awake"})
         self.fake(listed=True, terminals=[{"handle": "t-staff", "title": "\u2733 staff-acme"}])
         self.assertEqual(self.orche("wake", "staff-acme").stdout.strip(), "staff-acme pane switched to")

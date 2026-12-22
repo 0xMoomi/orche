@@ -25,7 +25,7 @@ ACT_TARGET, CONFIRM_TARGET = 0.9, 0.75
 _REMINDER = re.compile(r"<system-reminder>.*?(?:</system-reminder>|\Z)", re.DOTALL)
 _RESULT = re.compile(r"<result>(.*?)(?:</result>|\Z)", re.DOTALL)
 LABEL_HELP = (
-    "Labels come from a separate Claude session (Opus 5.5) run over jev-eval/samples.jsonl that writes "
+    "Labels come from a separate Claude session (Opus 5.6) run over jev-eval/samples.jsonl that writes "
     "jev-eval/labels.jsonl, one JSON object per line: "
     '{"id": <sample id>, "placement": "drain"|"routine"|"intake", "label": <answer>}. '
     "drain: true/false (main must act now); routine: one of "

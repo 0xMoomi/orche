@@ -15,7 +15,7 @@ from orche.roster import ENV, Roster
 
 def _div(root, name, session, status="active", **extra):
     return {"status": status, "worktree": f"repo-acme::{root / name}", "branch": f"div/{name}",
-            "session": session, "model": "claude-opus-5-5", **extra}
+            "session": session, "model": "claude-opus-5-6", **extra}
 
 
 def _feat(root, name, worktree, session, scope, status="active"):
@@ -43,7 +43,7 @@ def build_registry(root: Path) -> dict:
         "acme": {"repo_id": "repo-acme", "path": str(root / "acme"), "aliases": ["shop"],
                  "main_session": "main-acme", "liaison_session": "liaison-acme",
                  "custom_divisions": {"design": {"label": "Design", "charter": "Owns the visual system.",
-                                                 "model": "claude-opus-5-5", "effort": "high"}},
+                                                 "model": "claude-opus-5-6", "effort": "high"}},
                  "divisions": {"rnd": _div(root, "acme-rnd", "div-acme-rnd", status="dormant"),
                                "design": _div(root, "acme-design", "div-acme-design"),
                                "build": acme_build}},

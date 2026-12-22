@@ -22,7 +22,7 @@ DENIED = "Bash(rm:*),WebFetch"
 
 
 def project(**kw):
-    return Call(**{"context": "project", "model": "claude-opus-5-5", "max_turns": 50, "timeout": 600.0,
+    return Call(**{"context": "project", "model": "claude-opus-5-6", "max_turns": 50, "timeout": 600.0,
                    "cwd": CWD, **kw})
 
 
@@ -45,13 +45,13 @@ class ArgvTest(TempHomeCase):
         mk = str(headless.marker_path("r-1"))
         rows = [
             ("project minimal", project(), {},
-             ["claude", "-p", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose",
+             ["claude", "-p", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose",
               "--max-turns", "50",
               "--setting-sources", "project", "--permission-mode", "bypassPermissions",
               "--strict-mcp-config"] + gates_pair()),
             ("project full", project(effort="high", tag="r-1", allowed="Read,Edit", denied=DENIED,
                                      append_file=PERSONA), {},
-             ["claude", "-p", "--model", "claude-opus-5-5", "--effort", "high",
+             ["claude", "-p", "--model", "claude-opus-5-6", "--effort", "high",
               "--output-format", "stream-json", "--verbose",
               "--max-turns", "50", "--setting-sources", "project", "--permission-mode", "bypassPermissions",
               "--strict-mcp-config",
@@ -71,17 +71,17 @@ class ArgvTest(TempHomeCase):
               "--setting-sources", "project", "--tools", "", "--strict-mcp-config",
               "--no-session-persistence", "--system-prompt", "SYS"]),
             ("claude_bin from cfg", project(), {"claude_bin": "/opt/x/claude"},
-             ["/opt/x/claude", "-p", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose",
+             ["/opt/x/claude", "-p", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose",
               "--max-turns",
               "50", "--setting-sources", "project", "--permission-mode", "bypassPermissions",
               "--strict-mcp-config"] + gates_pair()),
             ("project resume", project(resume="sid-1", max_turns=8), {},
-             ["claude", "-p", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose",
+             ["claude", "-p", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose",
               "--max-turns", "8",
               "--setting-sources", "project", "--permission-mode", "bypassPermissions", "--resume", "sid-1",
               "--strict-mcp-config"] + gates_pair()),
             ("empty claude_bin is the default", project(), {"claude_bin": ""},
-             ["claude", "-p", "--model", "claude-opus-5-5", "--output-format", "stream-json", "--verbose",
+             ["claude", "-p", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose",
               "--max-turns", "50",
               "--setting-sources", "project", "--permission-mode", "bypassPermissions",
               "--strict-mcp-config"] + gates_pair()),

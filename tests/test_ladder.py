@@ -9,7 +9,7 @@ from orche import brief, config, dispatch, ladder, registry, roster
 from test_runner import COMMIT, ROW, RunnerCase
 
 CFG = {"ladder": config.DEFAULTS["ladder"]}
-OPUS, SONNET, HAIKU, FABLE = "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"
+OPUS, SONNET, HAIKU, FABLE = "claude-opus-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"
 
 
 class RungTest(unittest.TestCase):
@@ -114,7 +114,7 @@ class LadderRunTest(RunnerCase):
         self.assertEqual([(h["model"], h["effort"], h["kind"]) for h in self.history()],
                          [(HAIKU, "low", "work"), (OPUS, "medium", "escalation")])     # escalated once, from HAIKU
         self.assertEqual((rec["model"], rec["cost_usd"], rec["num_turns"]), (OPUS, 1.0, 6))
-        self.assertIn("rung=mechanical:claude-opus-5-5:medium attempts=2 escalated=1\n", self.events())
+        self.assertIn("rung=mechanical:claude-opus-5-6:medium attempts=2 escalated=1\n", self.events())
         self.assertIn("## Previous attempt (one rung down)", (self.fake / "stdin.txt").read_text())
 
     def test_a_failed_mechanical_attempt_that_climbs_to_done_publishes_once(self):

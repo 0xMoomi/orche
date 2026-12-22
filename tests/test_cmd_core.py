@@ -174,7 +174,7 @@ class StatusTest(CoreCase):
         self.assertIn(" · spent today $0.00 · ", out)
         today = (NOW - dt.timedelta(minutes=5)).isoformat()
         line = {"type": "assistant", "timestamp": today, "message": {
-            "id": "m1", "model": "claude-opus-5-5", "usage": {"input_tokens": 0, "output_tokens": 100000}}}
+            "id": "m1", "model": "claude-opus-5-6", "usage": {"input_tokens": 0, "output_tokens": 100000}}}
         for name in ("-srv-orca-acme-shop", "-srv-orca-acme-shop-checkout"):
             (root / name).mkdir()
             (root / name / "s.jsonl").write_text(json.dumps(dict(line, message=dict(line["message"], id=name))) + "\n"
@@ -315,10 +315,10 @@ class DeptsTest(CoreCase):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out.splitlines(), [
             "PROJECT    UNIT            STATUS   MODEL            SESSION                  BRANCH         LAST_ACTIVITY              IDLE  RUNNING",
-            "acme-shop  rnd             dormant  claude-opus-5-5  div-acme-shop-rnd        div/rnd        2026-10-01T09:00:00+09:00  15d   0",
-            "acme-shop  build           active   claude-opus-5-5  div-acme-shop-build      div/build      2026-10-15T18:30:00+09:00  0d    0",
-            "acme-shop  build/checkout  active   claude-opus-5-5  feat-acme-shop-checkout  feat/checkout  2026-10-15T18:00:00+09:00  0d    0",
-            "acme-shop  build/search    paused   claude-opus-5-5  feat-acme-shop-search    feat/search    2026-10-03T10:00:00+09:00  12d   0",
+            "acme-shop  rnd             dormant  claude-opus-5-6  div-acme-shop-rnd        div/rnd        2026-10-01T09:00:00+09:00  15d   0",
+            "acme-shop  build           active   claude-opus-5-6  div-acme-shop-build      div/build      2026-10-15T18:30:00+09:00  0d    0",
+            "acme-shop  build/checkout  active   claude-opus-5-6  feat-acme-shop-checkout  feat/checkout  2026-10-15T18:00:00+09:00  0d    0",
+            "acme-shop  build/search    paused   claude-opus-5-6  feat-acme-shop-search    feat/search    2026-10-03T10:00:00+09:00  12d   0",
         ])
 
     def test_depts_shows_last_activity_in_the_local_zone(self):
@@ -593,10 +593,10 @@ class CustomDivisionTest(CoreCase):
         super().setUp()
         proj = self.reg["projects"]["acme-shop"]
         proj["custom_divisions"] = {"design": {"label": "Design", "charter": "Owns the visual system.",
-                                               "model": "claude-opus-5-5", "effort": "high"}}
+                                               "model": "claude-opus-5-6", "effort": "high"}}
         proj["divisions"]["design"] = {"status": "dormant", "worktree": "repo-acme::/srv/orca/acme-shop-design",
                                        "branch": "div/design", "session": "div-acme-shop-design",
-                                       "model": "claude-opus-5-5",
+                                       "model": "claude-opus-5-6",
                                        "last_activity": "2026-10-14T09:00:00+09:00"}
         registry.save(self.reg)
 
@@ -618,7 +618,7 @@ class CustomDivisionTest(CoreCase):
         design["status"] = "active"
         design["features"] = [{"name": n, "status": st, "session": f"feat-acme-shop-{n}", "branch": f"feat/{n}",
                                "worktree": f"repo-acme::/srv/orca/acme-shop-{n}", "scope": [f"web/{n}/**"],
-                               "model": "claude-opus-5-5", "created": "2026-10-13T09:00:00+09:00",
+                               "model": "claude-opus-5-6", "created": "2026-10-13T09:00:00+09:00",
                                "last_activity": "2026-10-14T09:00:00+09:00", "reason": f"design {n}"}
                               for n, st in (("web-roulette", "active"), ("web-hud", "active"), ("web-fx", "paused"))]
         registry.save(self.reg)
@@ -634,10 +634,10 @@ class CustomDivisionTest(CoreCase):
         self.assertEqual(row["active_features"], 3)
         rows = json.loads(self.orche("--json", "depts", "acme")[1])
         self.assertEqual([(r["unit"], r["status"], r["model"], r["branch"]) for r in rows[-4:]],
-                         [("design", "active", "claude-opus-5-5", "div/design"),
-                          ("design/web-roulette", "active", "claude-opus-5-5", "feat/web-roulette"),
-                          ("design/web-hud", "active", "claude-opus-5-5", "feat/web-hud"),
-                          ("design/web-fx", "paused", "claude-opus-5-5", "feat/web-fx")])
+                         [("design", "active", "claude-opus-5-6", "div/design"),
+                          ("design/web-roulette", "active", "claude-opus-5-6", "feat/web-roulette"),
+                          ("design/web-hud", "active", "claude-opus-5-6", "feat/web-hud"),
+                          ("design/web-fx", "paused", "claude-opus-5-6", "feat/web-fx")])
 
     def test_statusline_cell_is_the_label_short_form(self):
         from orche import statusline
@@ -939,11 +939,11 @@ class ProjectPaneTest(CoreCase):
         self.assertEqual(self.calls_of("create"), [
             ["orca", "terminal", "create", "--worktree", self.WT, "--title", "main-acme-shop", "--command",
              f"{self.ENV}ORCHE_SESSION=main-acme-shop CLAUDE_CODE_PROMPT_CACHE_TTL=1h CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude --permission-mode bypassPermissions "
-             "--model claude-opus-5-5 --effort xhigh --name main-acme-shop", "--json"]])
+             "--model claude-opus-5-6 --effort xhigh --name main-acme-shop", "--json"]])
         self.assertEqual(self.calls_of("switch"), [])
         self.assertEqual(len(registry.load()["events"]), events)
-        self.assertIn("--permission-mode bypassPermissions --model claude-opus-5-5 --effort xhigh --name main-acme-shop",
-                      " ".join(self.calls_of("create")[0]))   # Opus 5.5 at xhigh: settings' effortLevel does not reach it
+        self.assertIn("--permission-mode bypassPermissions --model claude-opus-5-6 --effort xhigh --name main-acme-shop",
+                      " ".join(self.calls_of("create")[0]))   # Opus 5.6 at xhigh: settings' effortLevel does not reach it
 
     def test_wake_main_switches_to_an_open_pane(self):
         self.terminals = [{"handle": "t-main", "title": "✳ main-acme-shop"}]
@@ -963,7 +963,7 @@ class ProjectPaneTest(CoreCase):
         self.assertEqual((code, out), (0, "would open main-acme-shop pane (dry-run)\n"))
         self.assertEqual(err, "orche: no transcript named main-acme-shop; the pane starts a fresh session\n" f"[dry-run] orca terminal create --worktree {self.WT} --title main-acme-shop --command "
                               f"{self.ENV}ORCHE_SESSION=main-acme-shop CLAUDE_CODE_PROMPT_CACHE_TTL=1h CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude --permission-mode bypassPermissions "
-                              "--model claude-opus-5-5 --effort xhigh --name main-acme-shop --json\n")
+                              "--model claude-opus-5-6 --effort xhigh --name main-acme-shop --json\n")
         self.terminals = [{"handle": "t-main", "title": "main-acme-shop"}]
         self.assertEqual(self.orche("--dry-run", "wake", "main-acme-shop"), (0, "would switch to main-acme-shop\n", ""))
         self.assertEqual({c[2] for c in self.calls}, {"list", "read"})   # read-only: the pane verified (0.7.2)
@@ -975,7 +975,7 @@ class ProjectPaneTest(CoreCase):
             "session": "main-acme-shop", "pane": "opened", "dry_run": True,
             "argv": ["orca", "terminal", "create", "--worktree", self.WT, "--title", "main-acme-shop", "--command",
                      f"{self.ENV}ORCHE_SESSION=main-acme-shop CLAUDE_CODE_PROMPT_CACHE_TTL=1h CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1 claude --permission-mode bypassPermissions "
-                     "--model claude-opus-5-5 --effort xhigh --name main-acme-shop", "--json"]})
+                     "--model claude-opus-5-6 --effort xhigh --name main-acme-shop", "--json"]})
 
     def test_wake_main_ignores_awake_limit_and_stage(self):
         self.reg["limits"]["max_awake_sessions"] = 0

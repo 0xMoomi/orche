@@ -96,7 +96,7 @@ from ..flow import usage as holds
 from . import filing, history, progress, verify
 
 EXIT_OK, EXIT_USER, EXIT_NOT_FOUND, EXIT_BLOCKED, EXIT_DUPLICATE, EXIT_UNFILED = 0, 1, 2, 3, 4, 5
-OPUS = "claude-opus-5-5"
+OPUS = "claude-opus-5-6"
 MECH_TOOLS = ("Read,Write,Edit,Glob,Grep,Bash(ls:*),Bash(test:*),Bash(git status:*),Bash(git diff:*),"
               "Bash(git add:*),Bash(git commit:*)")
 # A mechanical unit may commit. These prefix rules are a best-effort first filter (`--amen`, `-anm`

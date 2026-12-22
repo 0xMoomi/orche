@@ -96,7 +96,7 @@ class ValidateTest(unittest.TestCase):
 
     def test_main_model_is_optional_and_checked(self):
         reg = sample()
-        self.assertNotIn("main", reg["projects"]["acme-shop"])   # absent: Opus 5.5 at xhigh
+        self.assertNotIn("main", reg["projects"]["acme-shop"])   # absent: Opus 5.6 at xhigh
         reg["projects"]["acme-shop"]["main"] = {"model": "claude-fable-5-2", "effort": "high"}
         self.assertEqual(registry.validate(reg), [])
         shape = 'projects.acme-shop.main: must be {"model": <model>, "effort": low|medium|high|xhigh|max}'
@@ -116,7 +116,7 @@ class ValidateTest(unittest.TestCase):
         self.assertIsNone(roster.Roster(reg).member("liaison-x"))
 
 
-DESIGN = {"label": "Design", "charter": "Owns the visual system.", "model": "claude-opus-5-5", "effort": "high"}
+DESIGN = {"label": "Design", "charter": "Owns the visual system.", "model": "claude-opus-5-6", "effort": "high"}
 
 
 def with_custom(reg, name="design", spec=None, record=True):
@@ -125,7 +125,7 @@ def with_custom(reg, name="design", spec=None, record=True):
     if record:
         proj["divisions"][name] = {"status": "dormant", "worktree": f"repo-acme::/srv/orca/acme-shop-{name}",
                                    "branch": f"div/{name}", "session": f"div-acme-shop-{name}",
-                                   "model": "claude-opus-5-5",
+                                   "model": "claude-opus-5-6",
                                    "last_activity": "2026-10-16T09:00:00+09:00"}
     return reg
 
@@ -265,7 +265,7 @@ class CliTest(support.TempHomeCase):
         return cp.returncode, cp.stdout, cp.stderr
 
     def test_version(self):
-        self.assertEqual(self.orche("version"), (0, "orche 0.24.2\n", ""))
+        self.assertEqual(self.orche("version"), (0, "orche 0.25.0\n", ""))
 
     def test_projects_json_empty_home(self):
         self.assertEqual(self.orche("projects", "--json"), (0, "[]\n", ""))

@@ -133,19 +133,19 @@ Each division has its own model: Claude by default, Codex optional (headless onl
 
 | Kind | Model | Why |
 |---|---|---|
-| `rnd` | Opus 5.5 | prototypes and spikes: the strongest reasoning |
+| `rnd` | Opus 5.6 | prototypes and spikes: the strongest reasoning |
 | `research` | Sonnet 5.5 | sourced summaries at half Opus's price |
-| `build` | Opus 5.5 | integration, tests and the ledger: correctness first |
+| `build` | Opus 5.6 | integration, tests and the ledger: correctness first |
 | `gtm` | Sonnet 5.5 | launch copy and content |
 | `ops` | Sonnet 5.5 | runbooks and checklists (dormant until stage public) |
-| `design` | Opus 5.5 | UI, UX and design calls |
+| `design` | Opus 5.6 | UI, UX and design calls |
 | `content` | Sonnet 5.5 | blog posts, docs and social copy |
-| your own | Opus 5.5 | an unknown charter: the strongest model |
+| your own | Opus 5.6 | an unknown charter: the strongest model |
 
-Any division can also be moved to Opus 5.5, Sonnet 5.5, Codex or Fable 5.2, the most capable model, which costs
-twice Opus 5.5 per token. Tell Main "switch research to Sonnet" and it changes one with `orche hr model`.
+Any division can also be moved to Opus 5.6, Sonnet 5.5, Codex or Fable 5.2, the most capable model, which costs
+twice Opus 5.6 per token. Tell Main "switch research to Sonnet" and it changes one with `orche hr model`.
 
-Main itself runs Opus 5.5 at xhigh effort by default: its pane command pins both, since Opus 5.5 starts at medium and
+Main itself runs Opus 5.6 at xhigh effort by default: its pane command pins both, since Opus 5.6 starts at medium and
 the `effortLevel` setting does not reach it; `/model` or `/effort` in Main's pane still wins until the pane is reopened.
 Tell Main "run Main on Fable at high effort" and it records that for the project (`orche hr model <project> main`);
 the next time Main's pane opens it starts on that model. `orche metrics` shows what each role spends.

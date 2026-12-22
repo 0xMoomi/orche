@@ -76,8 +76,8 @@ class InstallCase(support.TempHomeCase):
         c = self.h / ".claude"
         (c / "agents").mkdir(parents=True)
         self.settings = {
-            "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5", "CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION": "8",
-                    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-5"},
+            "env": {"ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-6", "CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION": "8",
+                    "CLAUDE_CODE_SUBAGENT_MODEL": "claude-opus-5-6"},
             "model": "fable",
             "hooks": {"PreToolUse": [{"matcher": "Write|Edit", "hooks": [{"type": "command", "command": "/x/gate.py"}]}],
                       "Stop": [{"hooks": [{"type": "command", "command": "/x/stop", "timeout": 5}]}]},

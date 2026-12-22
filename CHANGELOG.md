@@ -3,6 +3,17 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.25.0 — 2026-12-22
+
+### Changed
+
+- Opus 5.6 replaces Opus 5.5 as Orche's Opus: Main, Staff and its errands, the recommended model of R&D,
+  Build, Design and custom divisions, the head and cross-check reviews, the deep-reasoner agent and the
+  `opus` alias. It costs the same per token, and every effort level stays as it was. Past Opus 5.5 runs keep
+  their price in `orche metrics`.
+- Opus 5.6 needs Claude Code 2.1.354 or later (`claude update`). A division keeps the model it records; move
+  one with `orche hr model <project> <division> opus`. An open window keeps its model until it opens again.
+
 ## 0.24.2 — 2026-12-22
 
 ### Fixed

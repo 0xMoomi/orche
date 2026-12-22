@@ -1,7 +1,7 @@
 ---
 name: deep-reasoner
 description: Deep-reasoning specialist for hard design, architecture decisions and root-cause analysis. Delegate only problems that need hard thinking, never bulk implementation.
-model: claude-opus-5-5
+model: claude-opus-5-6
 effort: max
 ---
 

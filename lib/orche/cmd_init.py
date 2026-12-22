@@ -85,7 +85,7 @@ def register(subparsers):
                    help="comma-separated standard divisions (default: all but ops; a registered project "
                         "keeps its own)")
     p.add_argument("--custom", action="append", default=[], metavar="NAME=LABEL:CHARTER[:MODEL[:EFFORT]]",
-                   help="add a custom division (repeatable; model default claude-opus-5-5, effort high)")
+                   help="add a custom division (repeatable; model default claude-opus-5-6, effort high)")
     p.add_argument("--setup-file", default=None, metavar="JSON",
                    help='{"divisions": [...], "custom": {name: {label, charter[, model, effort]}}, '
                         '"stage": ..., "aliases": [...]}')

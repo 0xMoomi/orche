@@ -109,19 +109,19 @@ class MainResumesTest(support.TempHomeCase):
     def test_project_pane_resumes_by_default_and_posts_the_resumed_note(self):
         data, _ = panes.project_pane("acme", self.proj, dry_run=False, switch=False)
         self.assertEqual(data["pane"], "opened")
-        self.assertTrue(self.opened[0].endswith(f"bypassPermissions --model claude-opus-5-5 --effort xhigh --resume {ID_NEW}"),
+        self.assertTrue(self.opened[0].endswith(f"bypassPermissions --model claude-opus-5-6 --effort xhigh --resume {ID_NEW}"),
                         self.opened[0])   # a resumed Main is pinned too: the flags beat the model its transcript restores
         got = [(p["from"], p["to"], p["status"], p["urgent"], p["summary"]) for _f, p in inbox.pending("main-acme")]
         self.assertEqual(got, [("orche", "main-acme", "info", True, panes.RESUMED)])
         self.assertTrue(panes.RESUMED.startswith("resumed: "))
 
     def test_every_main_pane_is_pinned_to_opus_xhigh_and_no_unit_pane_is(self):
-        """Opus 5.5 starts at medium effort and the user settings' top-level `effortLevel` does not reach it,
+        """Opus 5.6 starts at medium effort and the user settings' top-level `effortLevel` does not reach it,
         so every Main pane passes model and effort itself (staff.MAIN_MODEL, MAIN_EFFORT, next to Staff's
         pair), fresh and resumed; a level or model the owner picks in the session still wins there."""
         pin = f"--model {staff.MAIN_MODEL} --effort {staff.MAIN_EFFORT} "
-        self.assertEqual(pin, "--model claude-opus-5-5 --effort xhigh ")
-        self.assertEqual((staff.MODEL, staff.EFFORT), ("claude-opus-5-5", "medium"))
+        self.assertEqual(pin, "--model claude-opus-5-6 --effort xhigh ")
+        self.assertEqual((staff.MODEL, staff.EFFORT), ("claude-opus-5-6", "medium"))
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertTrue(panes.pane_command("main-acme", resume=True, cwd=self.root).endswith(
                 f"bypassPermissions {pin}--resume {ID_NEW}"))

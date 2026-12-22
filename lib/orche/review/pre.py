@@ -43,7 +43,7 @@ ANSWER_CHARS = 1500      # an earlier round's answer quoted to the next round
 TIMEOUT_S = 480         # one reviewer call
 EFFORT = "medium"
 MAX_DIFF_LINES = 3000   # the package's diff, then it says so
-OPUS, SONNET = "claude-opus-5-5", "claude-sonnet-5-5"
+OPUS, SONNET = "claude-opus-5-6", "claude-sonnet-5-5"
 _WHY = {"codex not installed": "codex is not installed", "codex not asked": "Codex joins only with --codex"}
 NOT_ASKED = "codex not asked"
 _HEADER = re.compile(r"^# pre-review r(\d+): (\S+) rev (\d+) ")
@@ -113,7 +113,7 @@ def choose(cfg, writer_model, avail=None, codex=True) -> Choice:
     """The reviewer of a head written by `writer_model` (R-REVIEW-2, R3; §8.5: held vendors skipped): the other
     vendor's first model that is up, else a different model of the writer's vendor with the reason noted."""
     order = [str(m) for m in cfg["review"]["order"] if m]
-    writer = ladder.full_id(writer_model)       # `opus` and claude-opus-5-5 are one model
+    writer = ladder.full_id(writer_model)       # `opus` and claude-opus-5-6 are one model
     writer_vendor = vendors.vendor_of(writer)
     up, hold_of, held, state = _probe(cfg, avail, codex)
 

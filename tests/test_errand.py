@@ -404,7 +404,7 @@ class RunnerTest(ErrandCase):
         job = runner.resolve(reg, unit)
         self.assertEqual((job.worktree, job.root, job.model, job.effort, job.kind, job.persona, job.to, job.gated,
                           job.timebox_s, job.branch),
-                         (self.repo, self.repo, "claude-opus-5-5", "medium", "staff", errand.PERSONA, STAFF, False,
+                         (self.repo, self.repo, "claude-opus-5-6", "medium", "staff", errand.PERSONA, STAFF, False,
                           600, "-"))
         call = runner.call_for(job, {"runner": {}})
         self.assertEqual((call.allowed, call.denied, call.append_file, call.max_turns, call.cwd),
@@ -491,7 +491,7 @@ class RunnerTest(ErrandCase):
         self.assertIsNone(filing.recipient(reg, {"unit": unit, "project": "other", "to": STAFF}))
         self.assertIsNone(filing.recipient(reg, {"unit": unit, "project": "acme", "to": "staff-nope"}))
         who = {"unit": unit, "project": "acme", "to": STAFF, "worktree": str(self.repo), "branch": "-",
-               "tier": "standard", "model": "claude-opus-5-5", "vendor": "claude", "effort": "medium"}
+               "tier": "standard", "model": "claude-opus-5-6", "vendor": "claude", "effort": "medium"}
         filing.unrun(reg, who, 1, self.units_dir() / unit, "info", "runner busy", "busy", "busy")
         [ptr] = self.pointers(STAFF)
         self.assertNotIn("quiet", ptr)

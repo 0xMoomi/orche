@@ -12,12 +12,12 @@ AGENTS = support.ROOT / "agents"
 PERSONAS = support.ROOT / "templates" / "personas"
 PROMPTS = ("errand.md", "intake.md", "liaison.md", "staff.md")   # headless workers' system prompts and the Staff card, not unit personas
 SKILLS = support.ROOT / "skills"
-MODELS = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "{{MODEL}}"}
+MODELS = {"claude-sonnet-5-5", "claude-opus-5-6", "claude-haiku-5-5", "{{MODEL}}"}
 EFFORTS = {"low", "medium", "high", "max", "{{EFFORT}}"}
 ALWAYS_PAUSE = ("force-push to a shared branch", "deploy", "data deletion", "customer messages",
                 "external publication", "payments")
 INJECT = re.compile(r"<!-- inject:start -->\n(.*?)\n<!-- inject:end -->", re.S)
-VARS = dict(PROJECT="acme", NAME="build", SESSION="div-acme-build", MODEL="claude-opus-5-5", EFFORT="high",
+VARS = dict(PROJECT="acme", NAME="build", SESSION="div-acme-build", MODEL="claude-opus-5-6", EFFORT="high",
             LABEL="Design", CHARTER="Owns the visual system.", CRAFT="")   # LABEL/CHARTER/CRAFT: div-custom.md only
 # the owner's engineering rules every Build and worker craft carries.
 OWNER_BAR = ("Precedent first", "Installed before new", "maintained library", "Simplest change",
@@ -61,7 +61,7 @@ class AgentFilesTest(unittest.TestCase):
         self.assertNotIn("tools", fm["exec"])
         self.assertNotIn("autoCompactWindow", fm["exec"])
         self.assertEqual((fm["hr"]["model"], fm["hr"]["effort"], fm["hr"]["memory"]), ("claude-sonnet-5-5", "low", "user"))
-        self.assertEqual((fm["deep-reasoner"]["model"], fm["deep-reasoner"]["effort"]), ("claude-opus-5-5", "max"))
+        self.assertEqual((fm["deep-reasoner"]["model"], fm["deep-reasoner"]["effort"]), ("claude-opus-5-6", "max"))
 
 
 class PersonaTemplatesTest(unittest.TestCase):
@@ -206,7 +206,7 @@ class PersonaTemplatesTest(unittest.TestCase):
         cases = [("division", n) for n in ("build", "research", "rnd", "ops", "gtm")] + [("feature", "checkout")]
         for role, name in cases:
             text, from_template = onboarding.persona_text(role, project="acme", name=name, session=f"x-{name}",
-                                                          model="claude-opus-5-5", effort="high")
+                                                          model="claude-opus-5-6", effort="high")
             self.assertTrue(from_template, name)
             self.assertIn(note, text, name)
 
@@ -214,13 +214,13 @@ class PersonaTemplatesTest(unittest.TestCase):
         from orche.hr import onboarding
         charter = "Owns the visual system, reviews UI changes, keeps the brand kit current."
         text, from_template = onboarding.persona_text("division", project="acme", name="design",
-                                                      session="div-acme-design", model="claude-opus-5-5",
+                                                      session="div-acme-design", model="claude-opus-5-6",
                                                       effort="max", custom={"label": "Design", "charter": charter})
         self.assertTrue(from_template)
         self.assertNotIn("{{", text)
         fm = frontmatter(text)
         self.assertEqual((fm["name"], fm["model"], fm["effort"], fm["memory"]),
-                         ("div-acme-design", "claude-opus-5-5", "max", "project"))
+                         ("div-acme-design", "claude-opus-5-6", "max", "project"))
         self.assertEqual(fm["description"], "design division of acme (custom; its charter is in the body).")
         self.assertIn("# Design division (design): acme", text)
         self.assertIn(f"## Charter\n{charter}\n", text)
@@ -236,7 +236,7 @@ class PersonaTemplatesTest(unittest.TestCase):
     def test_onboarding_picks_the_division_template(self):
         from orche.hr import onboarding
         text, from_template = onboarding.persona_text("division", project="acme", name="build",
-                                                      session="div-acme-build", model="claude-opus-5-5",
+                                                      session="div-acme-build", model="claude-opus-5-6",
                                                       effort="high")
         self.assertTrue(from_template)
         self.assertTrue(text.startswith("---\nname: div-acme-build\n"))
@@ -245,7 +245,7 @@ class PersonaTemplatesTest(unittest.TestCase):
     def craft_of(self, role, name, custom=None):
         """The rendered persona's one `## Craft` section, placed after Guards and before Always-pause."""
         text, from_template = onboarding.persona_text(role, project="acme", name=name, session=f"x-{name}",
-                                                      model="claude-opus-5-5", effort="high", custom=custom)
+                                                      model="claude-opus-5-6", effort="high", custom=custom)
         self.assertTrue(from_template, name)
         self.assertEqual(text.count("\n## Craft\n"), 1, name)
         self.assertLess(text.index("\n## Guards\n"), text.index("\n## Craft\n"), name)
@@ -318,7 +318,7 @@ class PersonaTemplatesTest(unittest.TestCase):
         for path in (PERSONAS / "craft").glob("*.md"):
             self.assertTrue(config.DEFAULTS["kinds"][path.stem]["charter"], path.name)
         text, _ = onboarding.persona_text("division", project="acme", name="art", session="div-acme-art",
-                                          model="claude-opus-5-5", effort="high",
+                                          model="claude-opus-5-6", effort="high",
                                           custom={"label": "Art", "charter": "Owns the art."})
         self.assertNotIn("## Craft", text)
         self.assertNotIn("\n\n\n", text)
@@ -331,7 +331,7 @@ class PersonaTemplatesTest(unittest.TestCase):
                                    + [("feature", "checkout", None), ("division", "design", DESIGN),
                                       ("division", "content", CONTENT)]):
             texts[name] = onboarding.persona_text(role, project="acme", name=name, session=f"x-{name}",
-                                                  model="claude-opus-5-5", effort="high", custom=custom)[0]
+                                                  model="claude-opus-5-6", effort="high", custom=custom)[0]
         for where, text in texts.items():
             self.assertNotRegex(text, r"(?i)gstack|superpowers|mattpocock|pstack|poteto|vibesubin", where)
             self.assertEqual(set(re.findall(r"(?<![\w./~-])/([a-z][a-z0-9-]+)", text)) - {"clear"}, set(), where)

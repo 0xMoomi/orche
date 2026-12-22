@@ -129,7 +129,7 @@ class Decisions(BuildReviewCase):
         self.assertIn("buildreview project=acme pr=7 verdict=route queued=no\n", events)
 
     def test_the_panes_pass_logs_an_event(self):
-        build.pane_record("acme", 7, HEAD, reviewer=f"{BUILD} (pane)", model="claude-opus-5-5",
+        build.pane_record("acme", 7, HEAD, reviewer=f"{BUILD} (pane)", model="claude-opus-5-6",
                           writer="feat-acme-checkout", surface="internal")
         self.assertIn("buildreview project=acme pr=7 verdict=pass queued=yes by=pane\n",
                       (self.home / "logs" / "events.log").read_text())
@@ -251,12 +251,12 @@ class Surface(BuildReviewCase):
         path = build.record_path("acme", 7, HEAD)
         path.write_text(path.read_text() + "\n## Answer (data, masked)\nsurface: user\n")
         self.assertEqual(build.record("acme", 7, HEAD), {"surface": "internal"})     # data below a section
-        build.pane_record("acme", 7, HEAD, reviewer=f"{BUILD} (pane)", model="claude-opus-5-5",
+        build.pane_record("acme", 7, HEAD, reviewer=f"{BUILD} (pane)", model="claude-opus-5-6",
                           writer="feat-acme-checkout", surface="user", accept="checked by hand")
         self.assertEqual(build.record("acme", 7, HEAD), {"surface": "user"})           # the pane's overrides
         row = self.build_row()
         self.assertEqual((row["verdict"], row["reviewer"], row["model"]), ("pass", f"{BUILD} (pane)",
-                                                                           "claude-opus-5-5"))
+                                                                           "claude-opus-5-6"))
         self.assertIn("accept: checked by hand", Path(row["evidence"]).read_text())
 
 
@@ -608,7 +608,7 @@ class BuildsOwnPr(BuildReviewCase):
     def test_codex_reviews_a_claude_only_pass_again(self):
         self.pre("pass", model="claude-sonnet-5-5")
         self.assertEqual(build.for_pr("acme", 7, reg=self.reg, cfg=config.load(), codex=True)["status"], "queued")
-        self.assertEqual(sorted(self.asked), ["claude-opus-5-5", "codex"])
+        self.assertEqual(sorted(self.asked), ["claude-opus-5-6", "codex"])
 
     def test_an_ordinary_head_gets_the_panel_then_the_build_review_queues_it(self):
         """No deep gating: a small, low-risk head (the facts' cart change) gets both vendors at once."""
@@ -616,8 +616,8 @@ class BuildsOwnPr(BuildReviewCase):
         self.assertEqual(out["status"], "queued")
         row = ledger.review_for("acme", 7, HEAD, "pre")
         self.assertEqual((row["verdict"], row["writer"], row["model"], row["note"]),
-                         ("pass", BUILD, "codex+claude-opus-5-5", "panel"))
-        self.assertEqual(sorted(self.asked), ["claude-opus-5-5", "codex"])
+                         ("pass", BUILD, "codex+claude-opus-5-6", "panel"))
+        self.assertEqual(sorted(self.asked), ["claude-opus-5-6", "codex"])
         self.assertEqual(self.build_row()["verdict"], "pass")
         self.assertEqual(len(self.calls), 1)                        # then the head review
 

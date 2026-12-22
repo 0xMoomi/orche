@@ -85,6 +85,7 @@ class MetricsTest(support.TempHomeCase):
         self.assertEqual(metrics.price_row("claude-opus-5-5-20261001", metrics.PRICES)["input"], 4.0)
 
     def test_cache_writes_priced_by_ttl(self):
+        self.assertEqual(metrics.PRICES["claude-opus-5-6"], metrics.PRICES["claude-opus-5-5"])   # the same list price
         row = metrics.PRICES["claude-opus-5-5"]
         self.assertEqual((row["cache_write"], row["cache_write_1h"]), (row["input"] * 1.25, row["input"] * 2))
         split = {"cache_creation_input_tokens": 3_000_000,
@@ -274,7 +275,7 @@ class MetricsTest(support.TempHomeCase):
             "  AMENDs by cause (re-runs · $): owner 1·$1 defect 1·$3 retry 1·$1 untagged 0",
             "  queue: merged 2 · re-tested 1 (green 1) · returned 2 (conflict 1, red 1)",
             "  head review: pass 1 · routed 1 · returned 1 · pane pass 1 · pre-review 1 rounds, 1 returned",
-            "  Main spend: acme $2.00/day (claude-opus-5-5)"])
+            "  Main spend: acme $2.00/day (claude-opus-5-6)"])
         self.assertEqual(metrics.rework_lines(metrics.rework_summary(reg, days=7, now=NOW), 7)[-1],
                          "  Main spend: n/a (transcripts cannot be read)")
         self.assertEqual(metrics.rework_lines(None, 7), ["Rework (last 7 days):", "  n/a (registry unreadable)"])
