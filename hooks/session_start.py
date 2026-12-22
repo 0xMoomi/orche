@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SessionStart hook: on startup/resume/clear/compact, print the unit's role + STANDING, CHARTER, STATUS,
+"""SessionStart hook: on startup/resume/clear/compact/fork, print the unit's role + STANDING, CHARTER, STATUS,
 HANDOFF and the last 20 DECISIONS rows (main worktree: role + STANDING + the ten principles).
 The role comes from the Roster's identity: $ORCHE_SESSION when set (never the cwd), else the cwd's unit.
 A Main's terminal is recorded for the bell; a Main identified without $ORCHE_SESSION is marked for the
@@ -31,7 +31,7 @@ if not pyguard.check_hook("session_start"):
     sys.exit(0)  # fail-open: the hook does nothing, a gate allows
 
 CAP = 6000
-SOURCES = ("startup", "resume", "clear", "compact")
+SOURCES = ("startup", "resume", "clear", "compact", "fork")   # fork: `/branch`; a background copy is skipped (main)
 # Over the cap the role card goes first, whole (header included); then these lose their oldest (top) lines.
 CARD = "Role rules"
 ADDON = "Add-on: "   # the title prefix of an add-on's section (Main only): in TRIM_ORDER it stands for each of them
@@ -230,7 +230,8 @@ RESUME_HEAD = 20   # card lines kept when the whole card does not fit in CAP
 
 def _with_resume(r, who, source, text):
     """Main's text plus its project's card (`orche status <project>`, lib/orche/project.py): after a
-    `clear`, `resume` or `compact`, and on `startup` when a lineage is open; a division or a non-member gets none.
+    `clear`, `resume`, `compact` or `fork`, and on `startup` when a lineage is open; a division or a
+    non-member gets none.
     Within CAP: the card's first RESUME_HEAD lines and a pointer to `orche status <project>` when the
     whole card does not fit. Fail-open: any error leaves `text` as it was."""
     m = who.member
@@ -262,7 +263,8 @@ def main():
         if not isinstance(payload, dict):
             return 0
         _write_path()
-        if payload.get("agent_id") or payload.get("source") not in SOURCES:
+        source = payload.get("source")
+        if payload.get("agent_id") or source not in SOURCES or source == "fork" and os.environ.get("CLAUDE_JOB_DIR"):
             return 0
         from orche import registry, roster
         r = roster.Roster(registry.load())

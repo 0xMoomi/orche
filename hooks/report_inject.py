@@ -9,7 +9,8 @@ triage: its turn record is written, then its current rules when the session was 
 pending errand results and Main's replies (drained), and the exchanges between the owner and that project's
 Main since its last prompt (staff.prompt_text), within the same budget. A Main's terminal is recorded for the bell; a Main identified
 without ORCHE_SESSION is marked for the heartbeat, and Main's own pane clears the mark (roster.note_pane).
-Fail-open.
+A pane that lost its session name (`/branch`, `/clear <name>`) gets it back: the same text goes out as JSON
+with `sessionTitle` (_emit). Fail-open.
 """
 import json
 import os
@@ -37,6 +38,18 @@ def _kick():
             log.log("hooks", f"reconcile kick: {type(exc).__name__}: {exc}")
         except Exception:  # noqa: BLE001
             pass
+
+
+def _emit(text, who, payload):
+    """Print the text to inject; as JSON with `sessionTitle` when this pane lost its name (roster.lost_name)."""
+    from orche import roster
+    name = roster.lost_name(who, payload.get("session_title"))
+    if name:
+        out = {"hookEventName": "UserPromptSubmit", "sessionTitle": name}
+        print(json.dumps({"hookSpecificOutput": out | ({"additionalContext": text} if text else {})},
+                         ensure_ascii=False))
+    elif text:
+        print(text)
 
 
 BARE_DRAIN = r"\s*(\[drain\]|/drain)\s*"
@@ -78,8 +91,7 @@ def main():
                 return 0
             key = staff.project_of(r.reg, who.session)
             text = staff.prompt_text(r.reg, key, inbox.BUDGET, payload) if key is not None else ""
-            if text:
-                print(text)
+            _emit(text, who, payload)
             _kick()
             return 0
         _owner_seen(payload, who)          # before triage: a routed prompt is still the owner's word
@@ -98,15 +110,13 @@ def main():
                                    budget=max(0, inbox.BUDGET - len(note) - 2) if note else inbox.BUDGET)
         text = "\n\n".join(t for t in (outcome.note, text) if t)
         _kick()
+        _emit(text, who, payload)
     except Exception as exc:  # noqa: BLE001 - fail-open
         try:
             from orche import log
             log.log("hooks", f"report_inject: {type(exc).__name__}: {exc}")
         except Exception:  # noqa: BLE001
             pass
-        return 0
-    if text:
-        print(text)
     return 0
 
 

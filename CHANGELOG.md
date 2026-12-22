@@ -3,6 +3,18 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.24.2 — 2026-12-22
+
+### Fixed
+
+- A second Main no longer appears next to the one in use. `/branch` renamed Main's window to
+  `<first prompt> (Branch)` (and `/clear <name>` left it unnamed), so Orche no longer found it, took it for
+  closed and opened another Main with the older conversation, often each morning when the daily brief arrived. A
+  Main, division or Staff window now gets its name back with the next prompt.
+- After `/branch`, the window gets its role rules and listens for reports again, as after a resume. Before, it
+  had no listener and reports had to be typed into it.
+- The heartbeat never opens a Main while the recorded one still runs under another window title.
+
 ## 0.24.1 — 2026-12-17
 
 ### Changed

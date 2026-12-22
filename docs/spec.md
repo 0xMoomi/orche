@@ -1067,7 +1067,9 @@ Further repairs (T3/T4), each bounded:
 - closed: a session with waiting reports ≥ `inbox.LATE` and no pane: a Main is reopened in place —
   `hr.project_pane(switch=False)` (no focus switch) — and an active division or feature is woken (`hr.wake`),
   then `orche nudge`; at most REOPEN_CAP (2) a day (`reopens:<session>` in `state.json`), STALL_S apart, never
-  while the pane exists and never inside `flow.quiet_hours`; past the cap, one owner notification naming the
+  while the pane exists, never while Main runs under another title (the process its hooks recorded in `.pane` is
+  alive on its terminal and a connected pane on the project folder has a title Orche does not know: a second pane
+  would run its conversation twice) and never inside `flow.quiet_hours`; past the cap, one owner notification naming the
   decision (`orche wake main-<p>`; default: reopen tomorrow). A dormant or paused unit is never woken: one
   urgent `info` to Main instead.
 - unread Main past CAP nudges (accepted, nothing drained: a pane without Orche's identity): before the owner
@@ -1087,6 +1089,11 @@ Further repairs (T3/T4), each bounded:
   prompt in Main (`flow/<p>/owner-seen`) is as old, no composer shows text (`orca terminal read --screen`), quiet
   hours do not hold, and the session's reopens today are under REOPEN_CAP. The reopen stamps the mark
   `reopened` first, so one mark is never tried twice; one events line (`action=restore`).
+- A pane keeps its session name, because Orche finds a pane and Main's conversation by it. `/branch` moves the
+  pane to a new Claude session named `<first prompt> (Branch)` and `/clear <name>` leaves it unnamed; the prompt
+  hook then returns `sessionTitle` with the session name (`roster.lost_name`), and SessionStart treats the source
+  `fork` like a resume (role text, wake file). Only a pane of Orche's own or a Main known by its transcript; never
+  a headless run, nor a background session (`CLAUDE_JOB_DIR`: `/fork` runs a copy beside the pane).
 - twin: Orca lists more than one connected pane titled Main's session: every one but the most recently active
   (`lastOutputAt`) is closed, a pane being typed in is left, and one `info` tells Main which pane stayed
   (uncapped, no state).

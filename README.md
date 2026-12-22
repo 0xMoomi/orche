@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.24.2** (2026-12-22): A branched or renamed Main window stays Main, so a second Main no longer opens. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.24.2)
 - **0.24.1** (2026-12-17): Main stays free for your next request: heavy work (a Fable model, high effort, an execution agent) goes to a unit with that model instead of running inside Main. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.24.1)
 - **0.24.0** (2026-12-17): Hard rules are now settings: workers cannot force-push, push to main or merge, Orche runs VERIFY itself when a worker says done, and every instruction matches the code and current models. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.24.0)
-- **0.23.1** (2026-12-14): Wakes that cannot reach a Main now say so: a pane wider than Orca's view is named, three failed wakes in a row show as your wait, weekly usage limits hold instead of failing, and the bell rings on Linux. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.23.1)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).

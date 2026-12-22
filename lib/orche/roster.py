@@ -65,6 +65,21 @@ def note_pane(who, env=None) -> None:
         log.log("hooks", f"roster: {m.session} pane marker: {type(exc).__name__}: {exc}")
 
 
+def lost_name(who, title, env=None) -> str | None:
+    """The session name this pane must get back, or None: `title` (the prompt hook's `session_title`; None when the
+    session has no name) is no longer it. `/branch` names the session `<first prompt> (Branch)` and `/clear <name>`
+    leaves it unnamed, while Orche finds a pane and Main's conversation by that name. Only for a pane of Orche's
+    own (ORCHE_SESSION is its name) or a Main known by its transcript; never for a headless run (ORCHE_RUNNER) or
+    a background session (CLAUDE_JOB_DIR: `/fork` runs a copy beside the pane)."""
+    from . import staff
+    env = os.environ if env is None else env
+    if not who.session or title == who.session or env.get("ORCHE_RUNNER") or env.get("CLAUDE_JOB_DIR"):
+        return None
+    own, m = env_session(env), who.member
+    known = staff.is_staff(who.session) if m is None else m.status != "retired" and (own or m.kind == "main")
+    return who.session if known else None
+
+
 @dataclass(frozen=True)
 class Member:
     """A registered session: a project's Main, a division, or a feature agent.

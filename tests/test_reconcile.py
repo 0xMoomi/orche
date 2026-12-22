@@ -675,6 +675,23 @@ class ClosedMainTest(ReconcileCase):
         self.assertEqual(self.run_at(0)[1], [])
         self.assertNotIn("create", json.dumps(self.orca_calls()))
 
+    def test_a_main_running_under_another_title_is_never_opened_twice(self):
+        """Main's recorded process still runs and a pane on the project folder has a title Orche does not know
+        (a tab the owner renamed): that is Main. With its process gone, or no such pane, Main is reopened."""
+        reg = registry.load()
+        root = reg["projects"]["acme-shop"]["path"] = str(self.home / "acme-shop")
+        os.makedirs(root, exist_ok=True)
+        registry.save(reg)
+        other = {"title": "progress (Branch)", "handle": "t9", "worktreePath": root, "connected": True}
+        for alive, panes, reopened in ((True, [other], False), (True, [{**other, "worktreePath": "/elsewhere"}], True),
+                                       (True, [{**other, "connected": False}], True), (False, [other], True)):
+            with self.subTest(alive=alive, panes=panes), \
+                    mock.patch.object(reconcile.notify, "_pane", lambda p: "/dev/ttys013" if alive else None):
+                reconcile.state_path().unlink(missing_ok=True)
+                (self.home / "fake-orca.json").write_text(json.dumps({"terminal list": {"terminals": panes}}))
+                self.assertEqual([ln.split(" pane")[0] for ln in self.run_at(0)[1]],
+                                 ["reopen main-acme-shop"] if reopened else [])
+
     def test_quiet_hours_hold_the_reopen(self):
         cfg = {**WAKE, "flow": {"quiet_hours": "08:00-10:00"}}
         (self.home / "config.json").write_text(json.dumps(cfg))

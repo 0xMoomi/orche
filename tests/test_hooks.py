@@ -107,6 +107,11 @@ class HookCase(support.TempHomeCase):
             out = json.loads(res.stdout)["hookSpecificOutput"]
             if "watchPaths" in out:     # a pane session's JSON: the tests read its text, `watch` its wake file
                 res.stdout, res.watch = out.get("additionalContext", ""), out["watchPaths"]
+        res.title = None
+        if hook == "report_inject.py" and res.stdout.startswith('{"hookSpecificOutput"'):
+            out = json.loads(res.stdout)["hookSpecificOutput"]     # the pane's name given back (`title`) with its text
+            text, res.title = out.get("additionalContext", ""), out["sessionTitle"]
+            res.stdout = text + "\n" if text else ""
         return res
 
     def ledger(self, *rows):
@@ -1449,6 +1454,34 @@ class ReportInjectTest(HookCase):
         self.run_hook("report_inject.py", self.payload("prompt.json", prompt="[drain]"), ORCHE_SESSION="main-acme")
         self.assertFalse(marker.exists())
 
+    def test_a_pane_that_lost_its_name_gets_it_back_with_the_next_prompt(self):
+        """`/branch` names the session `<first prompt> (Branch)` and `/clear <name>` leaves it unnamed; Orche finds a
+        pane by that name (the heartbeat opened a second Main), so the prompt hook gives it back with its text."""
+        self.pointer("acme-a-20261016-1")
+        lost = self.payload("prompt.json", prompt="[drain]", session_title="go (Branch)")
+        res = self.run_hook("report_inject.py", lost, ORCHE_SESSION="main-acme")
+        self.assertEqual((res.returncode, res.title), (0, "main-acme"))
+        self.assertIn("acme-a-20261016-1", res.stdout)
+        self.assertEqual(json.loads(res.raw)["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit")
+        unnamed = self.payload("prompt.json", prompt="hello")
+        self.assertEqual(self.run_hook("report_inject.py", unnamed, ORCHE_SESSION="main-acme").title, "main-acme")
+        for session in ("div-acme-build", "staff-acme"):
+            with self.subTest(session=session):
+                self.assertEqual(self.run_hook("report_inject.py", lost, ORCHE_SESSION=session).title, session)
+
+    def test_only_a_pane_of_orches_own_is_named(self):
+        """Never a pane that has its name, a headless run, a background copy (`/fork`: a second session beside the
+        pane) or a session a person opened in the project or in a unit's worktree."""
+        lost = {"prompt": "hello", "session_title": "go (Branch)"}
+        for over, env in (({"session_title": "main-acme"}, {"ORCHE_SESSION": "main-acme"}),
+                          ({}, {"ORCHE_SESSION": "main-acme", "ORCHE_RUNNER": "1"}),
+                          ({}, {"ORCHE_SESSION": "main-acme", "CLAUDE_JOB_DIR": "/tmp/job"}),
+                          ({}, {"ORCHE_SESSION": ""}),
+                          ({"cwd": str(self.root / "acme-checkout")}, {"ORCHE_SESSION": ""})):
+            with self.subTest(over=over, env=env):
+                res = self.run_hook("report_inject.py", self.payload("prompt.json", **{**lost, **over}), **env)
+                self.assertEqual((res.returncode, res.title), (0, None))
+
     def test_mains_hooks_record_its_terminal_for_the_bell(self):
         """SessionStart and the prompt hook record Main's terminal {pid, tty, at} (the first process up from
         the hook's parent with one: here a fake `ps` gives the test process ttys777), inside and outside
@@ -1968,6 +2001,18 @@ class SessionStartEndTest(HookCase):
         (wt / ".orche" / "feat" / "checkout" / "CHARTER.md").write_text("Own the checkout flow.\n")
         rows = "".join(f"2026-10-{i:02d}\tdecision {i}\twhy\n" for i in range(1, 31))
         (wt / ".orche" / "feat" / "checkout" / "DECISIONS.tsv").write_text("ts\tdecision\twhy\n" + rows)
+
+    def test_a_branch_starts_like_a_resume_and_a_background_copy_does_not(self):
+        """`/branch` moves the pane to a new Claude session (source `fork`): it gets the role text and the wake
+        file, or Main's wakes had no listener. A background copy (CLAUDE_JOB_DIR) takes neither from the pane."""
+        start = self.payload("session_start_clear.json", cwd=str(self.repo), source="fork", session_id="sess-branch-1")
+        watch = self.home / "inbox" / "main-acme" / ".watch"
+        res = self.run_hook("session_start.py", start, ORCHE_SESSION="main-acme", CLAUDE_JOB_DIR="/tmp/job")
+        self.assertEqual((res.returncode, res.stdout, watch.exists()), (0, "", False))
+        res = self.run_hook("session_start.py", start, ORCHE_SESSION="main-acme")
+        self.assertIn("main-acme", res.stdout)
+        self.assertEqual(res.watch, [str(self.home / "inbox" / "main-acme" / ".wake")])
+        self.assertEqual(json.loads(watch.read_text())["session_id"], "sess-branch-1")
 
     def test_clear_prints_role_standing_status_decisions(self):
         self.unit_files(STANDING)

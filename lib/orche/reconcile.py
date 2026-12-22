@@ -12,7 +12,8 @@ reconcile/heartbeat.json last. Classes:
   flow.quiet_hours: Main's pane is reopened in place (`hr.project_pane(switch=False)`; a disconnected
   one closed first, deliver.reopen_pane; no nudge when nothing waits),
   an active division/feature woken (`hr.wake`), then `orche nudge`, REOPEN_CAP a day (`reopens:<session>`, STALL_S apart);
-  past the cap one escalation; a dormant or paused unit is never woken: one urgent `info` to Main;
+  past the cap one escalation; a dormant or paused unit is never woken: one urgent `info` to Main; never a
+  Main that still runs under another title (_under_another_title);
 - unread Main past CAP nudges (accepted, nothing drained: the pane runs without Orche's identity, e.g.
   a tab Orca restored with its own `claude --resume`): before the escalation one repair, within
   REOPEN_CAP a day: every Main pane closed and Main reopened through `hr.project_pane` (resume; its
@@ -109,7 +110,7 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import __version__, brief, config, inbox, log, orca, paths, procs, registry, roster, staff, units, util
+from . import __version__, brief, config, inbox, log, notify, orca, paths, procs, registry, roster, staff, units, util
 from .flow import guard, lineage, owner, usage
 from .runs import progress
 
@@ -511,6 +512,18 @@ def _outside(m, terms, now, hush) -> list:
                       info={"at": marker.get("at")})]
 
 
+def _under_another_title(reg, r, m, terms) -> bool:
+    """Main `m`, whose title no pane has, still runs: the process its hooks recorded is alive on its terminal
+    (notify._pane) and a connected pane on the project folder has a title Orche does not know (a tab the owner
+    renamed). Opening Main's pane then would run its conversation twice."""
+    root = units.project_root(reg, m.project)
+    return (root is not None and any(
+        not orca.disconnected(t) and t.get("worktreePath") and r.member(title) is None
+        and os.path.realpath(t["worktreePath"]) == os.path.realpath(root)
+        for title, first in terms.items() for t in (first, *first.get("twins", [])))
+        and notify._pane(m.project) is not None)
+
+
 def observe(reg, now, keys=None, wake=True, terms=None, cfg_all=None, hush=False) -> list:
     """The conditions for the projects `keys` (default all): [Condition], sorted by key. `terms`:
     panes() (None: Orca unreachable, no pane class). `hush` (flow.quiet_hours): no closed repair."""
@@ -551,7 +564,7 @@ def observe(reg, now, keys=None, wake=True, terms=None, cfg_all=None, hush=False
                                  ready=_quiet(terms[session]) and not inbox.nudged(session)
                                  and deliver.lock_free(session),
                                  count=len(waking), sender=first, kind=m.kind))
-        else:
+        elif dead or m.kind != "main" or not _under_another_title(reg, r, m, terms):
             out.append(Condition("closed", f"closed:{session}:{episode}", m.project, session, age,
                                  ready=not hush, count=len(waking), sender=first, kind=m.kind,
                                  status="active" if _wakes_head(m) else m.status,
