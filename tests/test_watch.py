@@ -1,5 +1,5 @@
-"""The wake file (R-INBOX-4): lib/orche/watch.py, the SessionStart/SessionEnd records, the FileChanged hook
-(hooks/inbox_wake.py), `orche nudge` / `orche deliver` waking by file before typing, the Stop hook's rearm, and
+"""The wake file (R-INBOX-4): lib/orche/watch.py, the SessionStart/SessionEnd records, the FileChanged and CwdChanged
+hook (hooks/inbox_wake.py), `orche nudge` / `orche deliver` waking by file before typing, the Stop hook's rearm, and
 the prompt hook's handling of a wake Claude Code delivers (wrapped, or inside a running turn).
 
 Fakes only: `claude agents --json` is deliver._agent_status (patched) or a fake shell.RUNNER; Orca is the fake
@@ -168,6 +168,51 @@ class SessionRecordTest(HookCase):
         self.assertIsNone(watch.marker("div-acme-build"))
         res = self.start(self.root / "elsewhere")
         self.assertIsNone(res.watch)
+
+    def cd(self, cwd, session_id=SID, **env):
+        """Bash changed the session's folder: the answer of Orche's CwdChanged hook, None without one."""
+        res = self.run_hook("inbox_wake.py", {
+            "session_id": session_id, "hook_event_name": "CwdChanged", "cwd": str(cwd), "old_cwd": str(self.root),
+            "new_cwd": str(cwd), "transcript_path": str(self.root / "t.jsonl")}, **env)
+        self.assertEqual((res.returncode, res.stderr), (0, ""))
+        return json.loads(res.stdout)["hookSpecificOutput"] if res.stdout else None
+
+    def test_a_cd_does_not_make_a_session_deaf(self):
+        """Claude Code starts its list of watched files over whenever Bash changes the folder. SessionStart alone
+        named the wake file, so one `cd` left the session to typed wakes for the rest of its life."""
+        for session, cwd in (("main-acme", self.repo), ("div-acme-build", self.root / "acme-build")):
+            with self.subTest(session=session):
+                self.start(cwd, ORCHE_SESSION=session)
+                out = self.cd(cwd / "docs", ORCHE_SESSION=session)
+                self.assertEqual(out, {"hookEventName": "CwdChanged", "watchPaths": [str(watch.wake_path(session))]})
+                self.assertTrue(watch.disarm(session))      # a wake it did not take dropped the record
+                self.cd(self.root, ORCHE_SESSION=session)   # it listens again, wherever it went
+                self.assertEqual(watch.marker(session)["session_id"], SID)
+
+    def test_after_a_cd_too_only_the_panes_own_session_watches(self):
+        self.start(self.root / "acme-build", ORCHE_SESSION="div-acme-build")
+        self.assertIsNone(self.cd(self.root / "acme-build", session_id="stray-0001"))
+        self.assertIsNone(self.cd(self.root / "acme-build", session_id="run-0001", ORCHE_SESSION="div-acme-build",
+                                  ORCHE_RUNNER="1"))
+        self.assertIsNone(self.cd(self.root / "elsewhere"))
+        self.settings({})                                   # a session without the wake hook keeps typed wakes
+        self.assertIsNone(self.cd(self.root / "acme-build", session_id="old-0001", ORCHE_SESSION="div-acme-build"))
+        self.assertEqual(watch.marker("div-acme-build")["session_id"], SID)
+
+    def test_a_retired_division_is_not_woken(self):
+        reg = registry.load()
+        reg["projects"]["acme"]["divisions"]["build"]["status"] = "retired"
+        registry.save(reg)
+        self.assertIsNone(self.start(self.root / "acme-build", ORCHE_SESSION="div-acme-build").watch)
+        self.assertIsNone(self.cd(self.root / "acme-build", ORCHE_SESSION="div-acme-build"))
+        self.assertIsNone(watch.marker("div-acme-build"))
+
+    def test_a_main_in_the_background_watches_under_its_own_name_after_a_cd(self):
+        """There the environment may be another project's (roster.own_env): the session's name decides."""
+        (self.root / "t.jsonl").write_text('{"type":"user"}\n{"type":"custom-title","customTitle":"main-acme"}\n')
+        out = self.cd(self.repo, ORCHE_SESSION="div-acme-build", CLAUDE_JOB_DIR=str(self.root / "jobs" / "1"))
+        self.assertEqual(out["watchPaths"], [str(watch.wake_path("main-acme"))])
+        self.assertIsNone(watch.marker("div-acme-build"))
 
     def test_session_end_removes_only_its_own_record(self):
         self.start(self.root / "acme-build", ORCHE_SESSION="div-acme-build")

@@ -24,6 +24,9 @@
     "FileChanged": [
       {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" inbox_wake",
                   "asyncRewake": true}]}
+    ],
+    "CwdChanged": [
+      {"hooks": [{"type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" inbox_wake"}]}
     ]
   }
 }

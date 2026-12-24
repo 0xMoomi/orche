@@ -157,7 +157,7 @@ class StopTest(GateCase):
 
     def stop(self, text, who, cwd=None, active=False):
         return donegate.may_stop(text, SimpleNamespace(reg=self.reg), who, str(cwd or self.fwt),
-                                 transcript_path=self.tr, stop_hook_active=active)
+                                 transcript_path=self.tr, again=active)
 
     def feat_who(self):
         return self.who(self.feat, "feat-acme-checkout", self.feat)
@@ -170,7 +170,7 @@ class StopTest(GateCase):
         # S1: no row, no STATUS.md
         self.assertEqual(self.stop("STATUS: done", self.feat_who()),
                          (2, PREFIX + self.ledger_item(self.fhead) + "; .orche/feat/checkout/STATUS.md (missing)" + SUFFIX))
-        # S8: S1 under stop_hook_active
+        # S8: S1 once the turn went back
         self.assertEqual(self.stop("STATUS: done", self.feat_who(), active=True), (0, ""))
         # S2: STATUS.md fresh
         self.status_md(self.fwt, "feat", "checkout")

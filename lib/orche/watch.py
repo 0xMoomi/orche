@@ -2,8 +2,9 @@
 
 Each pane session (Main, a division, a feature or a project's Staff; never a headless run) that runs the
 wake hook (hooked) watches `inbox/<session>/.wake`: its SessionStart hook returns that path in `watchPaths`
-and records WATCH, {session_id, at}, in the same folder ("this pane's current session listens on the wake file"). WATCH is
-replaced on every SessionStart and removed at SessionEnd (only by the session it names). Writing the wake
+and records WATCH, {session_id, at}, in the same folder ("this pane's current session listens on the wake file").
+So does its CwdChanged hook, because Claude Code starts the list of watched files over whenever Bash changes the
+folder (listen). WATCH is replaced each time and removed at SessionEnd (only by the session it names). Writing the wake
 file (ring) fires Claude Code's FileChanged event; the `inbox_wake` hook (asyncRewake) then prints
 Orche's own line (due) to stderr and exits 2, which starts a turn in an idle session, or delivers at the
 next tool boundary in a busy one. Typing stays the fallback (lib/orche/deliver.py).
@@ -13,7 +14,7 @@ import os
 import time
 from pathlib import Path
 
-from . import inbox, paths, util
+from . import inbox, log, paths, util
 
 WAKE = ".wake"     # inbox/<session>/: the file the session watches; its content changes on every write
 WATCH = ".watch"   # inbox/<session>/: {session_id, at}: the Claude session listening on WAKE
@@ -45,6 +46,31 @@ def hooked() -> bool:
 
 def wake_path(session) -> Path:
     return inbox.box(session) / WAKE
+
+
+def listen(r, who, session_id) -> list:
+    """[the wake file] for a pane session Orche wakes (Main, a division, a feature that is not retired, a project's
+    Staff; never a headless run under ORCHE_RUNNER), after its WATCH record names this Claude session; else []. `who`:
+    the Identity Roster `r` gives the hook's session. Only the pane's own session: its ORCHE_SESSION names it, or it is
+    a Main known by its name (Orca reopened it without ORCHE_SESSION); a session someone opened in a unit's worktree
+    gets none. Only when this session runs the wake hook (hooked); otherwise the pane keeps typed wakes. Never raises:
+    an error leaves the pane on typed wakes."""
+    from . import roster, staff
+    m, env = who.member, roster.env_session()
+    if m is not None and m.kind in ("main", "div", "feat") and m.status != "retired":
+        mine = env == m.session or not env and m.kind == "main"
+    else:
+        mine = env is not None and staff.project_of(r.reg, env) is not None
+    if not mine or not session_id or os.environ.get("ORCHE_RUNNER"):
+        return []
+    try:
+        if not hooked():
+            return []
+        arm(who.session, session_id)
+        return [str(wake_path(who.session))]
+    except Exception as exc:  # noqa: BLE001 - fail-open
+        log.log("hooks", f"watch {who.session}: {type(exc).__name__}: {exc}")
+        return []
 
 
 def arm(session, session_id) -> None:

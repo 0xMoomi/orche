@@ -3,6 +3,17 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.26.3 — 2026-12-24
+
+### Fixed
+
+- A window that ran `cd` still hears Orche. Orche wakes Main through a file that its window watches, and Claude Code
+  drops that file whenever a Bash command changes the folder. After one `cd`, Orche had to type its line into the
+  window instead, which waits while you have text there; most wakes of a Main went that way. Now the window names the
+  file again after each `cd`, so Main takes a report at once, also in the middle of a turn.
+- The check behind a `STATUS: done` line and an overnight predicate now hold in a turn that starts through that file
+  too. Until now they took such a turn for one that had already gone back, and let it end.
+
 ## 0.26.2 — 2026-12-24
 
 ### Fixed

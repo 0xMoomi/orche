@@ -15,7 +15,7 @@ cap, always as JSON whose `additionalContext` is that text; on `startup` (a fres
 resume) its `systemMessage` shows the owner Staff's greeting in their language (no model call). The Claude
 session is recorded as given the current Staff rules (staff.rules_given). A pane session Orche wakes (Main,
 a division, a feature, a project's Staff; never a headless run), when it is the pane's own session and runs
-the wake hook (_watch, _watch_staff), gets JSON instead of plain text: `watchPaths` holds its wake file and
+the wake hook (watch.listen), gets JSON instead of plain text: `watchPaths` holds its wake file and
 `additionalContext` the text, and its WATCH record names this Claude session (lib/orche/watch.py, R-INBOX-4).
 Fail-open."""
 import json
@@ -273,7 +273,7 @@ def main():
         who = r.of_hook(payload)
         _write_path(who)        # a Main known by its name: its commands get ORCHE_SESSION
         roster.note_pane(who)   # Main's terminal for the bell; a Main outside Orche's pane command is marked
-        from orche import staff
+        from orche import staff, watch
         key = staff.project_of(r.reg, who.session)
         if key is not None:
             if os.environ.get("ORCHE_RUNNER"):   # an errand runs on its own persona and brief, not Staff's text
@@ -284,15 +284,15 @@ def main():
             else:
                 text = staff.start_text(r.reg, key, CAP)
             staff.rules_given(key, payload.get("session_id"))
-            watch = _watch_staff(who.session, payload.get("session_id"))
+            files = watch.listen(r, who, payload.get("session_id"))
             out["hookSpecificOutput"] = ({"hookEventName": "SessionStart", "additionalContext": text}
-                                         | ({"watchPaths": watch} if watch else {}))
+                                         | ({"watchPaths": files} if files else {}))
             print(json.dumps(out, ensure_ascii=False))
             return 0
         sections = _sections(r, who)
         text = build(sections) if sections else ""
         text = _with_resume(r, who, payload.get("source"), text)
-        watch = _watch(who, payload.get("session_id"))
+        files = watch.listen(r, who, payload.get("session_id"))
     except Exception as exc:  # noqa: BLE001 - fail-open
         try:
             from orche import log
@@ -300,57 +300,12 @@ def main():
         except Exception:  # noqa: BLE001
             pass
         return 0
-    if watch:
-        out = {"hookEventName": "SessionStart", "watchPaths": watch} | ({"additionalContext": text} if text else {})
+    if files:
+        out = {"hookEventName": "SessionStart", "watchPaths": files} | ({"additionalContext": text} if text else {})
         print(json.dumps({"hookSpecificOutput": out}, ensure_ascii=False))
     elif text:
         print(text)
     return 0
-
-
-def _watch(who, session_id):
-    """[the wake file] for a pane session Orche wakes (Main, a division, a feature; not retired, not a
-    headless run under ORCHE_RUNNER), after its WATCH record names this Claude session (lib/orche/watch.py);
-    else []. Only the pane's own session: its ORCHE_SESSION names the unit, or it is a Main the transcript
-    rule identified (Orca reopened it without ORCHE_SESSION); a session someone opened in a unit's worktree
-    gets none. Only when this session runs the wake hook (watch.hooked); otherwise the pane keeps typed
-    wakes. A Staff is armed in its own branch (_watch_staff). Fail-open: an error leaves the pane on typed
-    wakes."""
-    from orche import roster
-    m = who.member
-    if (m is None or m.kind not in ("main", "div", "feat") or m.status == "retired" or not session_id
-            or os.environ.get("ORCHE_RUNNER")
-            or roster.env_session() != m.session and (roster.env_session() or m.kind != "main")):
-        return []
-    try:
-        from orche import watch
-        if not watch.hooked():
-            return []
-        watch.arm(m.session, session_id)
-        return [str(watch.wake_path(m.session))]
-    except Exception as exc:  # noqa: BLE001 - fail-open
-        from orche import log
-        log.log("hooks", f"session_start: watch {m.session}: {type(exc).__name__}: {exc}")
-        return []
-
-
-def _watch_staff(session, session_id):
-    """[the wake file] for a project's Staff pane, after its WATCH record names this Claude session; else [].
-    Only the pane's own session (ORCHE_SESSION is `session`), never a headless errand (ORCHE_RUNNER), and
-    only when this session runs the wake hook (watch.hooked). Fail-open."""
-    from orche import roster
-    if not session_id or os.environ.get("ORCHE_RUNNER") or roster.env_session() != session:
-        return []
-    try:
-        from orche import watch
-        if not watch.hooked():
-            return []
-        watch.arm(session, session_id)
-        return [str(watch.wake_path(session))]
-    except Exception as exc:  # noqa: BLE001 - fail-open
-        from orche import log
-        log.log("hooks", f"session_start: watch {session}: {type(exc).__name__}: {exc}")
-        return []
 
 
 if __name__ == "__main__":

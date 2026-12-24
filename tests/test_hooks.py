@@ -660,6 +660,21 @@ class DispatchRelayTest(HookCase):
         res = self.claim(stop_hook_active=True)
         self.assertEqual((res.returncode, res.stderr), (0, ""))
 
+    def test_completion_claim_is_blocked_once_in_a_turn_the_wake_file_started(self):
+        """There `stop_hook_active` is true from the first Stop on, so the prompt tells whether the turn went back."""
+        self.feature_repo()
+        for prompt in ("p1", "p2"):
+            codes = [self.claim(stop_hook_active=True, prompt_id=prompt).returncode for _ in range(3)]
+            self.assertEqual(codes, [2, 0, 0], prompt)
+        self.assertEqual(self.claim(stop_hook_active=False, prompt_id="p2").returncode, 2)      # always a first Stop
+
+    def test_a_claim_that_cannot_be_remembered_may_stop(self):
+        """Never a loop: a turn goes back only once its record is written."""
+        self.feature_repo()
+        (self.home / "sessions").write_text("a file where the folder belongs")
+        res = self.claim(stop_hook_active=True, prompt_id="p1")
+        self.assertEqual((res.returncode, res.stderr), (0, ""))
+
     def test_completion_claim_with_row_and_fresh_status_allowed(self):
         wt, head = self.feature_repo()
         self.ledger(("12", head, "unit-test-verified", "logs/v.txt", "div-acme-build", "2026-10-16T01:00:00Z"))
@@ -1099,11 +1114,12 @@ class OwnerVoiceHookTest(HookCase):
                  ({}, "I am writing the brief.", {"ORCHE_RUNNER": "1"}, False),
                  ({}, "Tests pass.", {"ORCHE_SESSION": "div-acme-build"}, False))
         # `stop_hook_active` is true from the first Stop on in a turn that the wake file started
-        for (rec, text, env, back), active in itertools.product(cases, (False, True)):
+        for i, ((rec, text, env, back), active) in enumerate(itertools.product(cases, (False, True))):
             with self.subTest(rec=rec, text=text, env=env, active=active):
                 turn.write_text(json.dumps({"owner": False, "lineages": [], "at": None, "started": None, **rec}))
                 before = self.events()
-                payload = self.payload("stop.json", last_assistant_message=text, stop_hook_active=active)
+                payload = self.payload("stop.json", last_assistant_message=text, stop_hook_active=active,
+                                       prompt_id=f"p{i}")
                 res = self.run_hook("dispatch_relay.py", payload, **{"ORCHE_SESSION": "main-acme", **env})
                 said = self.events()[len(before):]
                 if not back:
@@ -2387,7 +2403,7 @@ class ManifestTest(HookCase):
     def test_manifest_points_at_executable_hooks(self):
         manifest = json.loads((HOOKS / "hooks.json").read_text())["hooks"]
         self.assertEqual(set(manifest), {"Stop", "StopFailure", "UserPromptSubmit", "PreToolUse", "SessionStart", "SessionEnd",
-                                         "FileChanged"})
+                                         "FileChanged", "CwdChanged"})
         self.assertEqual([m["matcher"] for m in manifest["PreToolUse"]],
                          ["Read|Bash|Grep|Edit|Write|Monitor|Agent|Task", "Edit|Write|NotebookEdit|MultiEdit"])
         names = []
@@ -2398,9 +2414,10 @@ class ManifestTest(HookCase):
                     self.assertEqual(launcher, '"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh"')
                     self.assertTrue((HOOKS / f"{name}.py").is_file(), name)
                     names.append(name)
-        self.assertEqual(sorted(names), ["dispatch_relay", "dispatch_relay", "env_read_gate", "inbox_wake", "report_inject",
-                                         "scope_gate", "session_end", "session_start"])
+        self.assertEqual(sorted(names), ["dispatch_relay", "dispatch_relay", "env_read_gate", "inbox_wake",
+                                         "inbox_wake", "report_inject", "scope_gate", "session_end", "session_start"])
         self.assertEqual(manifest["FileChanged"][0]["hooks"][0].get("asyncRewake"), True)
+        self.assertNotIn("asyncRewake", manifest["CwdChanged"][0]["hooks"][0])      # its answer is read, no turn
         self.assertTrue(os.access(HOOKS / "run.sh", os.X_OK))
 
 

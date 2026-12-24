@@ -492,7 +492,7 @@ def _by_file(session, taken, nudger=False):
     the record (_armed_before; a session that crashed is not listed) is `queued` (Claude Code delivers it at
     the next tool boundary; the Stop hook's rearm covers a turn that ends first). Idle, or not known:
     `nudged` once `taken()` (the pointer drained, or the prompt hook removed `.nudged`) within WAKE_WAIT_S;
-    with no such evidence the WATCH record is removed (the next SessionStart writes it again), a nudger's
+    with no such evidence the WATCH record is removed (the next SessionStart or `cd` writes it again), a nudger's
     marker too, and None. One events line per decision: `wake session=<s> via=file|typing …`."""
     m = watch.marker(session)
     if m is None:

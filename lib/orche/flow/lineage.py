@@ -60,8 +60,7 @@ def write_turn(session, owner, lineages, at=None, errands=None, staff_only=False
     carries `errands` ({lineage: "close"|"handover"|"item"}, errand.turn_errands) and `staff_only` (an Orche
     turn that took only errand items: its reply goes to Staff, dispatch.handle_stop), and `unseen` when the turn
     was shown what the owner has not seen ({n, prs}, flow/unseen.py block). A prompt inside the turn adds `read`,
-    when it read the inbox again, and `asked` when the owner wrote it into a turn Orche started; the Stop hook adds
-    `back` when it sent the turn back (dispatch._unfinished)."""
+    when it read the inbox again, and `asked` when the owner wrote it into a turn Orche started."""
     path = turn_path(session)
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = at.isoformat(timespec="seconds") if at is not None else util.now_iso()

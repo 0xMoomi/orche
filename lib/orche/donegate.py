@@ -118,15 +118,15 @@ def _night(root, session) -> tuple:
     return False, res.out.strip() or f"[orche] night predicate {path.name} not satisfied (exit {res.code})."
 
 
-def may_stop(text, r, who, cwd, transcript_path=None, deadline=None, stop_hook_active=False) -> tuple:
+def may_stop(text, r, who, cwd, transcript_path=None, deadline=None, again=False) -> tuple:
     """(exit code, stderr message) for the Stop hook: 0 lets the session stop, 2 makes it continue.
 
-    Under stop_hook_active nothing is enforced (no loop). Else a completion claim from a gated member
+    `again`, the turn already went back once: nothing is enforced (no loop). Else a completion claim from a gated member
     (`who.member`, the identity) needs a ledger row for HEAD of its worktree (release-ready: >=
     unit-test-verified from a verifier other than the claimant) and STATUS.md written this session;
     then the session's night predicate, if any (R-NIGHT-4), must pass.
     """
-    if stop_hook_active:
+    if again:
         return 0, ""
     p = _stop_proof(claim(text), who.member, cwd, transcript_path, deadline)
     if p.missing:

@@ -727,6 +727,9 @@ class WatchTest(StaffCase):
         self.assertIn("session: staff-acme", out["hookSpecificOutput"]["additionalContext"])
         self.assertIn("Staff", out["systemMessage"])
         self.assertEqual(watch.marker("staff-acme")["session_id"], "sess-staff-0002")
+        moved = {"session_id": "sess-staff-0002", "hook_event_name": "CwdChanged", "cwd": str(self.root)}
+        res = self.run_hook("inbox_wake.py", moved, ORCHE_SESSION="staff-acme", CLAUDE_CONFIG_DIR=str(self.claude))
+        self.assertEqual(json.loads(res.stdout)["hookSpecificOutput"]["watchPaths"], [wake])    # after a `cd` too
 
     def test_not_unhooked_not_under_the_runner_not_another_session(self):
         bare = self.home / "bare-claude"

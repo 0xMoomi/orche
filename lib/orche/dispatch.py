@@ -502,11 +502,11 @@ def final_text(payload: dict):
 
 def handle_stop(payload: dict, started=None):
     """(exit_code, stderr_message) for the Stop hook. It relays nothing: briefs go out through
-    `orche dispatch`, and a fenced block left in the reply is plain text. A Main session's turn that
-    may stop (also under stop_hook_active) hands its closing line to flow.owner (the owner's voice); when
-    Orche started the turn and it took errand items, the final message also goes to Staff (_forward). A turn
-    Orche started that ends before what Main owes the owner goes back once (_unfinished). A headless run's Stop
-    (ORCHE_RUNNER) skips that and everything errands added: no forward, no Staff unread mark."""
+    `orche dispatch`, and a fenced block left in the reply is plain text. A turn goes back at most once (_again):
+    for the done gate, or when Orche started it and it ends before what Main owes the owner (_unfinished). A Main
+    session's turn that may stop hands its closing line to flow.owner (the owner's voice); when Orche started the
+    turn and it took errand items, the final message also goes to Staff (_forward). A headless run's Stop
+    (ORCHE_RUNNER) skips _unfinished and everything errands added: no forward, no Staff unread mark."""
     deadline = orca.hook_deadline(started)
     inbox.note_timers(payload)
     cwd = payload.get("cwd") or os.getcwd()
@@ -517,20 +517,54 @@ def handle_stop(payload: dict, started=None):
     me = who.session
     if me:
         units.touch_activity(me)
-    code, msg = donegate.may_stop(text, r, who, cwd, tpath, deadline,
-                                  stop_hook_active=bool(payload.get("stop_hook_active")))
-    turn = _turn(me) if code == 0 else None     # read once: forward, closing and the unread mark share it
+    turn, again = _turn(me), _again(payload)    # the turn is read once: all below share it
     for_staff, runner = False, bool(os.environ.get("ORCHE_RUNNER"))
-    if code == 0 and not runner and _unfinished(who, turn, text):
-        return 2, UNFINISHED
-    if code == 0 and who.member is not None and who.member.kind == "main":
+    code, msg = donegate.may_stop(text, r, who, cwd, tpath, deadline, again=again)
+    if code == 0 and not (again or runner) and _unfinished(who, turn, text):
+        code, msg = 2, UNFINISHED
+    if code and _goes_back(payload):
+        return code, msg
+    if who.member is not None and who.member.kind == "main":
         for_staff = not runner and _forward(r.reg, me, text, turn)
         _closing(who.member.project, text, me, turn=turn, errand=for_staff)
-    if code == 0 and me:
+    if me:
         # reports that landed mid-turn: the turn is over, wake the pane now; Main's turn Orche started is marked
         # unread (Staff's: its own workspace), except a Main turn whose reply went to Staff
         inbox.rearm(me, unread=not for_staff and _orche_turn(who, turn, staff_too=not runner))
-    return code, msg
+    return 0, ""
+
+
+def _again(payload) -> bool:
+    """Orche's Stop hook already sent this turn back. `stop_hook_active` alone cannot tell: in a turn that the wake
+    file started it is true from the first Stop on (measured with Claude Code 2.1.357), so the prompt this turn
+    answers is compared with the one _goes_back kept. Without a prompt to compare, the flag counts."""
+    if not payload.get("stop_hook_active"):
+        return False
+    pid, path = _back(payload)
+    try:
+        return path is None or path.exists() and path.read_text(encoding="utf-8").strip() == pid
+    except OSError:
+        return True
+
+
+def _goes_back(payload) -> bool:
+    """Keep the prompt of the turn that goes back now (_again). False when that fails: the turn may stop then, so
+    nothing goes back for ever."""
+    pid, path = _back(payload)
+    try:
+        if path is not None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(pid + "\n", encoding="utf-8")
+    except OSError as exc:
+        log.log("hooks", f"dispatch: no record of the turn that goes back: {type(exc).__name__}: {exc}")
+        return False
+    return True
+
+
+def _back(payload) -> tuple:
+    """(the `prompt_id` this Stop's turn answers, its Claude session's `.back` file); (None, None) without both."""
+    pid, path = str(payload.get("prompt_id") or ""), inbox.session_file(payload.get("session_id"), ".back")
+    return (pid, path) if pid and path is not None else (None, None)
 
 
 _UNREAD = object()
@@ -581,16 +615,13 @@ UNFINISHED = ("[orche] This turn is not over: your reply is not yet what the own
 def _unfinished(who, turn, text) -> bool:
     """Main's turn ends before what it owes the owner. Orche started it, so nobody may be there to say go on, and its
     final message has no closing line (R-FLOW-6: Main named its next step and stopped), or nothing else although the
-    turn was shown what the owner has not seen (R-VIS-7). A turn whose reply goes to Staff alone owes nothing here.
-    True once a turn: its record then says `back`. The hook's `stop_hook_active` cannot tell, because it is true from
-    the first Stop on in a turn that the wake file started (measured with Claude Code 2.1.357)."""
-    if not _orche_turn(who, turn, staff_too=False) or turn.get("staff_only") or turn.get("back"):
+    turn was shown what the owner has not seen (R-VIS-7). A turn whose reply goes to Staff alone owes nothing here."""
+    if not _orche_turn(who, turn, staff_too=False) or turn.get("staff_only"):
         return False
     tag, lines = _shape(text)
     owed = (turn.get("unseen") or {}).get("n")
     if tag != "none" and not (owed and lines <= 1):
         return False
-    util.write_json(lineage.turn_path(who.session), {**turn, "back": True})   # first: a failure lets the turn end
     log.log("events", f"main sent back project={who.member.project} tag={tag} lines={lines}"
                       + (f" unseen={owed}" if owed else ""))
     return True

@@ -416,14 +416,15 @@ def by_lineage(items: list) -> list:
 
 # ---- UserPromptSubmit ------------------------------------------------------
 
-def _session_file(session_id, suffix):
+def session_file(session_id, suffix):
+    """`sessions/<Claude session id><suffix>`, a mark kept per Claude session; None without an id."""
     safe = re.sub(r"[^A-Za-z0-9_-]", "", str(session_id or ""))
     return paths.orche_home() / "sessions" / f"{safe}{suffix}" if safe else None
 
 
 def _standing_once(r, payload, who):
     """The STANDING orders once per Claude session: the member's project, else the cwd's."""
-    marker = _session_file(payload.get("session_id"), ".standing_seen")
+    marker = session_file(payload.get("session_id"), ".standing_seen")
     if marker is None or marker.exists():
         return []
     from . import dispatch
@@ -540,7 +541,7 @@ def note_timers(payload) -> None:
     such a prompt to the prompt hook exactly like one the owner typed, and only a Stop hook's `session_crons` lists
     it (a long one cut, CUT_RE). Kept as digests in the session's `.timers` file; a payload without the list
     changes nothing. Never raises."""
-    rows, path = payload.get("session_crons"), _session_file(payload.get("session_id"), ".timers")
+    rows, path = payload.get("session_crons"), session_file(payload.get("session_id"), ".timers")
     if path is None or not isinstance(rows, list):
         return
     try:
@@ -558,7 +559,7 @@ def note_timers(payload) -> None:
 
 def _scheduled(payload) -> bool:
     """This session scheduled the prompt for itself (note_timers)."""
-    path, prompt = _session_file(payload.get("session_id"), ".timers"), str(payload.get("prompt") or "").strip()
+    path, prompt = session_file(payload.get("session_id"), ".timers"), str(payload.get("prompt") or "").strip()
     marks = (util.read_dict(path) or {}).get("timers") if path is not None else None
     try:
         return any(_digest(prompt[:m["length"]]) == m["sha"] and (m["cut"] or len(prompt) == m["length"])
@@ -574,7 +575,7 @@ def _digest(text) -> str:
 def _same_turn(payload) -> bool:
     """Record this prompt's `prompt_id` for its Claude session; True when the previous prompt had the same
     one: Claude Code delivered this prompt (a wake) inside the turn still running. Never raises."""
-    pid, path = str(payload.get("prompt_id") or ""), _session_file(payload.get("session_id"), ".prompt")
+    pid, path = str(payload.get("prompt_id") or ""), session_file(payload.get("session_id"), ".prompt")
     if not pid or path is None:
         return False
     try:
