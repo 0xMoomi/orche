@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.26.4** (2026-12-24): A window on a busy machine keeps taking its reports at once: Orche gives it 15 s to wake, not 5. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.4)
 - **0.26.3** (2026-12-24): A window that ran `cd` still hears Orche: Main takes a report at once instead of waiting for a typed line. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.3)
 - **0.26.2** (2026-12-24): A Main that stops halfway through a turn while you are away is sent back once, to finish and to write its report. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.2)
-- **0.26.1** (2026-12-24): A Main you move to the background (`←` or `/bg`) is still Main: it keeps what you have seen and takes its reports in there. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.1)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).

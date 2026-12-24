@@ -71,7 +71,10 @@ HOLD_MAX_S = 60            # … a typing attempt waits for that quiet this long
 # the marker (`already-nudged`), never a spurious `locked`.
 WAKE_HOLD_S = (CALL_S + 2 * (IDLE_WAIT_S + WAIT_SLACK_S + CALL_S) + SUBMIT_WAIT_S + 2 * WAIT_SLACK_S
                + HOLD_MAX_S)
-WAKE_WAIT_S = 5           # after writing the wake file: this long for the session to show it took the wake
+# After writing the wake file: this long for the session to show it took the wake. It takes 1 to 3 s and up to 5 on a
+# busy machine (Claude Code's file watch, the wake hook, then every prompt hook); a session given up too early is typed
+# into until its next `cd`, while a deaf one only gets its typed line this much later.
+WAKE_WAIT_S = 15
 AGENTS_S = 2              # `claude agents --json` (about 0.12 s): its failure is never an error
 ARMED_SLACK_S = 2         # a WATCH record's `at` keeps whole seconds (_armed_before)
 # forwarded: a closed or asleep Staff's items went to Main (_staff_closed)

@@ -6,6 +6,8 @@ Fakes only: `claude agents --json` is deliver._agent_status (patched) or a fake 
 Orca of test_hooks; the session "taking" a wake is simulated by draining or unmarking when the file is written.
 """
 import json
+import time
+from types import SimpleNamespace
 from unittest import mock
 
 import support
@@ -16,6 +18,7 @@ from test_deliver import NudgeCase
 from test_hooks import HookCase
 
 SID = "11111111-2222-4333-8444-555555555555"
+WAKE_WAIT_S = deliver.WAKE_WAIT_S     # the real limit: FileWakeTest shortens it
 # As Claude Code 2.1.322 gave it (the probe's hooks.log): the hook's stderr, its newline, then the closing tag.
 WRAPPED = ("<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n<system-reminder>\n"
            'Stop hook blocking error from command "FileChanged": {line}\n\n</system-reminder>')
@@ -295,6 +298,25 @@ class FileWakeTest(NudgeCase):
         with self.taking("main-acme", "unmark"), self.status("idle") as st:
             self.assertEqual(self.nudge(), (0, "nudged"))
         st.assert_called_once_with(SID, 0.0)
+
+    def test_a_busy_machine_gets_the_time_it_needs_to_take_the_wake(self):
+        """A window takes 1 to 3 s, and took all of 5 s on a busy Mac. That was the limit: Orche gave the window up,
+        dropped its record and typed its line there from then on."""
+        report()
+        watch.arm("main-acme", SID)
+        now = [0.0]
+
+        def sleep(seconds):
+            now[0] += seconds
+            if now[0] >= 10:
+                inbox.unmark("main-acme")               # the prompt hook of the turn the file started
+        clock = SimpleNamespace(monotonic=lambda: now[0], sleep=sleep, time=time.time)
+        with mock.patch.object(deliver, "WAKE_WAIT_S", WAKE_WAIT_S), mock.patch.object(deliver, "time", clock), \
+                self.status("idle"):
+            self.assertEqual(self.nudge(), (0, "nudged"))
+        self.assertEqual(self.orca_calls(), [])
+        self.assertEqual(watch.marker("main-acme")["session_id"], SID)
+        self.assertIn("wake session=main-acme via=file state=nudged agent=idle waited=10", self.events())
 
     def test_no_evidence_drops_the_record_and_types_as_before(self):
         report()

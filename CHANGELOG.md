@@ -3,6 +3,14 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.26.4 — 2026-12-24
+
+### Fixed
+
+- A window on a busy machine keeps taking its reports at once. After writing the file that wakes a window, Orche waited
+  5 s for a sign that the window had noticed. That usually takes 1 to 3 s, but it can take 5 s or more while the machine
+  is busy. Orche then took the window for deaf and typed its line into it until the next `cd`. It now waits 15 s.
+
 ## 0.26.3 — 2026-12-24
 
 ### Fixed
