@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.26.1** (2026-12-24): A Main you move to the background (`←` or `/bg`) is still Main: it keeps what you have seen and takes its reports in there. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.1)
 - **0.26.0** (2026-12-24): Main's newest reply tells everything you have not seen yet. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.0)
 - **0.25.1** (2026-12-22): Sonnet 5.6 is Orche's Sonnet: research, GTM, the project scan and the Liaison. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.25.1)
-- **0.25.0** (2026-12-22): Opus 5.6 is Orche's Opus: Main, Staff, reviews and the recommended divisions. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.25.0)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).

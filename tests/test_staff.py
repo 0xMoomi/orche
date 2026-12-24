@@ -743,6 +743,19 @@ class WatchTest(StaffCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIsNone(watch.marker("staff-acme"))
 
+    def test_a_staff_moved_to_the_background_listens_there(self):
+        """`/bg` and `←` on an empty prompt: the session keeps its name, not its environment."""
+        payload = self.payload("session_start_clear.json", cwd=str(self.ws), source="fork", session_id="sess-moved-1",
+                               session_title="staff-acme")
+        for name in ("", "main-acme"):
+            with self.subTest(name=name):
+                watch.disarm("staff-acme")
+                res = self.run_hook("session_start.py", payload, ORCHE_SESSION=name, CLAUDE_JOB_DIR="/tmp/job",
+                                    CLAUDE_CONFIG_DIR=str(self.claude))
+                self.assertIn("session: staff-acme", res.stdout, res.stderr)
+                self.assertEqual(watch.marker("staff-acme")["session_id"], "sess-moved-1")
+                self.assertIsNone(watch.marker("main-acme"))
+
     def test_session_end_disarms_only_its_own_record(self):
         self.start("resume")
         end = self.payload("session_end.json", cwd=str(self.ws), session_id="sess-other-0001")

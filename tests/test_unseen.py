@@ -575,15 +575,6 @@ class SeenTest(WindowCase):
         self.assertEqual(sum("may be unread" in r for r in self.listed(text)), 1)       # the report, not that answer
         self.assertEqual((self.looks, unseen.read("acme").get("gap")), (0, None))
 
-    def test_a_copy_beside_the_pane_says_nothing_about_mains_window(self):
-        """`/fork` runs a background copy of the session under Main's name (CLAUDE_JOB_DIR)."""
-        self.told()
-        before = unseen.read("acme")
-        with mock.patch.dict(os.environ, {"CLAUDE_JOB_DIR": "/tmp/job"}):
-            self.prompt("Try another way")
-            self.reply("Another way.\nDONE: tried")
-        self.assertEqual(unseen.read("acme"), before)
-
     def test_a_report_read_inside_a_seen_turn_is_not_listed_again(self):
         """A wake delivered into the running turn moves the turn's read time: its reply covers that report too."""
         self.later(5)
@@ -717,3 +708,19 @@ class HookScriptsTest(HookCase):
         after = self.window()
         self.assertEqual((after["looked"], after["since"], after["unread"]),
                          (data["reply"]["end"], data["reply"]["turn"], []))
+
+    def test_a_main_moved_to_the_background_keeps_its_window_and_a_copy_has_none(self):
+        """`/bg` and `←` on an empty prompt move the conversation the owner reads to a background session that keeps
+        Main's name; `/fork` copies it to one with another name."""
+        self.pointer(self.unit("Add a coupon field"), "Coupon field added")
+        job = {"ORCHE_SESSION": "main-other", "CLAUDE_JOB_DIR": "/tmp/job"}
+        for name, seen in (("main-acme ⑂ try it", False), (MAIN, True)):
+            with self.subTest(name=name):
+                (self.root / "t.jsonl").write_text(json.dumps({"type": "custom-title", "customTitle": name}) + "\n")
+                res = self.run_hook("report_inject.py", self.payload("prompt.json", prompt=inbox.WAKE_TEXT,
+                                                                     prompt_id="p1"), **job)
+                self.assertEqual((res.returncode, "Coupon field added" in res.stdout), (0, seen), res.stderr)
+                res = self.run_hook("dispatch_relay.py", self.payload(
+                    "stop.json", last_assistant_message="The coupon field is in.\nDONE: coupon field"), **job)
+                self.assertEqual((res.returncode, (self.home / "flow" / "acme" / "window.json").exists()), (0, seen))
+        self.assertEqual(self.window()["reply"]["by"], "orche")

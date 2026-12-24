@@ -1477,6 +1477,18 @@ class ReportInjectTest(HookCase):
         self.run_hook("report_inject.py", self.payload("prompt.json", prompt="[drain]"), ORCHE_SESSION="main-acme")
         self.assertFalse(marker.exists())
 
+    def test_a_main_moved_to_the_background_is_never_marked_for_reopening(self):
+        """While its session runs there, a pane opened for it could not resume it: `claude --resume` refuses. An older
+        mark of the window it came from goes."""
+        marker = self.home / "inbox" / "main-acme" / ".outside"
+        (self.root / "t.jsonl").write_text('{"type":"custom-title","customTitle":"main-acme"}\n')
+        self.run_hook("report_inject.py", self.payload("prompt.json", prompt="[drain]"), ORCHE_SESSION="")
+        self.assertTrue(marker.exists())
+        for _ in range(2):
+            res = self.run_hook("report_inject.py", self.payload("prompt.json", prompt="[drain]"), ORCHE_SESSION="",
+                                CLAUDE_JOB_DIR="/tmp/job")
+            self.assertEqual((res.returncode, marker.exists()), (0, False))
+
     def test_a_pane_that_lost_its_name_gets_it_back_with_the_next_prompt(self):
         """`/branch` names the session `<first prompt> (Branch)` and `/clear <name>` leaves it unnamed; Orche finds a
         pane by that name (the heartbeat opened a second Main), so the prompt hook gives it back with its text."""
@@ -1491,6 +1503,15 @@ class ReportInjectTest(HookCase):
         for session in ("div-acme-build", "staff-acme"):
             with self.subTest(session=session):
                 self.assertEqual(self.run_hook("report_inject.py", lost, ORCHE_SESSION=session).title, session)
+
+    def test_a_main_moved_to_the_background_gets_its_name_back_too(self):
+        """Claude Code numbers the name of a session it moves there when another one on its list has it."""
+        (self.root / "t.jsonl").write_text('{"type":"custom-title","customTitle":"main-acme"}\n')
+        numbered = self.payload("prompt.json", prompt="hello", session_title="main-acme (2)")
+        for name in ("", "main-beta"):
+            with self.subTest(name=name):
+                res = self.run_hook("report_inject.py", numbered, ORCHE_SESSION=name, CLAUDE_JOB_DIR="/tmp/job")
+                self.assertEqual((res.returncode, res.title), (0, "main-acme"))
 
     def test_only_a_pane_of_orches_own_is_named(self):
         """Never a pane that has its name, a headless run, a background copy (`/fork`: a second session beside the
@@ -1526,6 +1547,12 @@ class ReportInjectTest(HookCase):
                 rec = json.loads(pane.read_text())
                 self.assertEqual((sorted(rec), rec["pid"], rec["tty"]),
                                  (["at", "pid", "tty"], os.getpid(), "/dev/ttys777"))
+        for _ in range(2):      # moved to the background: how to attach to it, and the window it came from
+            self.run_hook("report_inject.py", prompt, PATH=path, ORCHE_SESSION="", CLAUDE_JOB_DIR="/tmp/jobs/5e218916")
+            moved = json.loads(pane.read_text())
+            self.assertEqual((moved["pid"], moved["job"], moved["window"]), (os.getpid(), "5e218916", rec))
+        self.run_hook("report_inject.py", prompt, PATH=path, ORCHE_SESSION="main-acme")       # in a window again
+        self.assertNotIn("job", json.loads(pane.read_text()))
         pane.unlink()
         for env in ({"ORCHE_SESSION": "main-acme", "ORCHE_RUNNER": "1", "PATH": path},
                     {"ORCHE_SESSION": "div-acme-build", "PATH": path},
@@ -1910,6 +1937,27 @@ class EnvGateTableTest(HookCase):
         self.assertIsNone(envgate.reason("Bash", {"command": "python3 -c 'x = 1\r\nprint(x)'"}))
 
 
+class BackgroundGateTest(HookCase):
+    def test_a_background_session_is_gated_by_its_own_name(self):
+        """Whichever window started the background service: a Staff moved there stays read-only and a Main never waits,
+        and neither rule reaches the other or a session of no name."""
+        def bash(command, **tool_input):
+            return self.payload("pretool_read.json", tool_name="Bash", tool_input={"command": command, **tool_input})
+        commit, wait = bash("git commit -m x"), bash("make test", run_in_background=True)
+        edit = self.payload("pretool_edit.json", cwd=str(self.repo), tool_name="Edit",
+                            tool_input={"file_path": str(self.repo / "docs" / "x.md")})
+        for name, denied in (("staff-acme", (True, True, False)), ("main-acme", (False, False, True)),
+                             ("main-acme ⑂ try it", (False, False, False))):
+            (self.root / "t.jsonl").write_text(json.dumps({"type": "custom-title", "customTitle": name}) + "\n")
+            calls = (("env_read_gate.py", commit), ("scope_gate.py", edit), ("env_read_gate.py", wait))
+            for (hook, payload), no in zip(calls, denied):
+                for env in ("staff-acme", "main-beta", ""):
+                    with self.subTest(name=name, hook=hook, env=env, tool_input=payload["tool_input"]):
+                        payload = {**payload, "transcript_path": str(self.root / "t.jsonl")}
+                        res = self.run_hook(hook, payload, ORCHE_SESSION=env, CLAUDE_JOB_DIR="/tmp/job")
+                        self.assertEqual((res.returncode, '"deny"' in res.stdout), (0, no), res.stderr)
+
+
 class ScopeGateTest(HookCase):
     def gate(self, file_path, cwd="acme-checkout"):
         res = self.run_hook("scope_gate.py", self.payload("pretool_edit.json", cwd=str(self.root / cwd),
@@ -2027,15 +2075,41 @@ class SessionStartEndTest(HookCase):
 
     def test_a_branch_starts_like_a_resume_and_a_background_copy_does_not(self):
         """`/branch` moves the pane to a new Claude session (source `fork`): it gets the role text and the wake
-        file, or Main's wakes had no listener. A background copy (CLAUDE_JOB_DIR) takes neither from the pane."""
+        file, or Main's wakes had no listener. The copy `/fork` makes in the background, and the session the
+        background service starts ahead of the next one (source `startup`), have at most the pane's environment, never
+        its name: they are told that they are not Main, take nothing from the pane, and run no command as Main."""
         start = self.payload("session_start_clear.json", cwd=str(self.repo), source="fork", session_id="sess-branch-1")
-        watch = self.home / "inbox" / "main-acme" / ".watch"
-        res = self.run_hook("session_start.py", start, ORCHE_SESSION="main-acme", CLAUDE_JOB_DIR="/tmp/job")
-        self.assertEqual((res.returncode, res.stdout, watch.exists()), (0, "", False))
+        watch, exports = self.home / "inbox" / "main-acme" / ".watch", self.root / "exports.sh"
+        for source in ("fork", "startup"):
+            with self.subTest(source=source):
+                res = self.run_hook("session_start.py", {**start, "source": source}, ORCHE_SESSION="main-acme",
+                                    CLAUDE_JOB_DIR="/tmp/job", CLAUDE_ENV_FILE=str(exports))
+                self.assertEqual((res.returncode, res.watch, watch.exists()), (0, None, False))
+                self.assertIn("this is not an Orche pane: Main's rules apply in the main-acme tab", res.stdout)
+                self.assertNotIn("session: main-acme", res.stdout)
+                self.assertEqual(exports.read_text().count("unset ORCHE_SESSION\n"), 1)
         res = self.run_hook("session_start.py", start, ORCHE_SESSION="main-acme")
         self.assertIn("main-acme", res.stdout)
         self.assertEqual(res.watch, [str(self.home / "inbox" / "main-acme" / ".wake")])
         self.assertEqual(json.loads(watch.read_text())["session_id"], "sess-branch-1")
+
+    def test_a_main_moved_to_the_background_listens_there(self):
+        """`/bg`, or `←` on an empty prompt, moves Main's conversation to a new session (source `fork`), which has its
+        title and the environment of whichever window started the background service. It gets the role text and the
+        wake file, and its commands get Main's name."""
+        watch, exports = self.home / "inbox" / "main-acme" / ".watch", self.root / "exports.sh"
+        for n, name in enumerate(("main-acme", "main-beta", "")):
+            with self.subTest(name=name):
+                watch.unlink(missing_ok=True)
+                exports.unlink(missing_ok=True)
+                start = self.payload("session_start_clear.json", cwd=str(self.repo), source="fork",
+                                     session_id=f"sess-moved-{n}", session_title="main-acme")
+                res = self.run_hook("session_start.py", start, ORCHE_SESSION=name, CLAUDE_JOB_DIR="/tmp/job",
+                                    CLAUDE_ENV_FILE=str(exports))
+                self.assertIn("main-acme", res.stdout)
+                self.assertEqual(res.watch, [str(self.home / "inbox" / "main-acme" / ".wake")])
+                self.assertEqual(json.loads(watch.read_text())["session_id"], f"sess-moved-{n}")
+                self.assertIn("export ORCHE_SESSION=main-acme\n", exports.read_text())
 
     def test_clear_prints_role_standing_status_decisions(self):
         self.unit_files(STANDING)
@@ -2259,6 +2333,10 @@ class SessionStartEndTest(HookCase):
         res = self.run_hook("session_end.py", self.payload("session_end.json"))
         self.assertEqual((res.returncode, res.stdout), (0, ""))
         self.assertTrue(scratch.exists())  # no ORCHE_SESSION: untouched
+        (self.root / "t.jsonl").write_text('{"type":"custom-title","customTitle":"main-acme"}\n')
+        self.run_hook("session_end.py", self.payload("session_end.json", transcript_path=str(self.root / "t.jsonl")),
+                      ORCHE_SESSION="main-acme", CLAUDE_JOB_DIR="/tmp/job")
+        self.assertTrue(scratch.exists())  # in the background: Claude Code stops it when idle and starts it again
         res = self.run_hook("session_end.py", self.payload("session_end.json"), ORCHE_SESSION="div-acme-build")
         self.assertEqual((res.returncode, res.stdout), (0, ""))
         self.assertFalse(scratch.exists())

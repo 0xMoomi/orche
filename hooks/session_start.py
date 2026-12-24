@@ -184,8 +184,9 @@ def _write_path(who=None):
     """Append to $CLAUDE_ENV_FILE what the session's shell commands need. Without `who`: `export
     PATH=<plugin>/bin:"$PATH"`, so the session's Bash finds `orche` (not when the bin is already on PATH).
     With `who` (the session the hook identified): `export ORCHE_SESSION=<main>` when it is a project's Main
-    known by its transcript name (no ORCHE_SESSION in the hook's environment: a pane resumed without Orche's
-    prefix), so its commands (`orche dispatch`) are identified too.
+    known by its name (no ORCHE_SESSION in the hook's environment: a pane resumed without Orche's prefix), so
+    its commands (`orche dispatch`) are identified too; in a session of Claude Code's background service, whose
+    shell has the environment of another window (roster.own_env), its own name, or `unset ORCHE_SESSION`.
 
     Skipped when $CLAUDE_ENV_FILE is unset or empty, or the file's first ENV_READ_CAP characters already
     hold the line (resume, clear and compact fire the hook again). A file that does not end with a newline
@@ -202,10 +203,11 @@ def _write_path(who=None):
                 return
             line = f'export PATH={shlex.quote(bin_dir)}:"$PATH"\n'
         else:
-            m = who.member
-            if m is None or m.kind != "main" or roster.env_session():
+            own, m, job = roster.env_session(), who.member, os.environ.get(roster.JOB)
+            if not job and (own or m is None or m.kind != "main"):
                 return
-            line = f"export ORCHE_SESSION={shlex.quote(m.session)}\n"
+            name = own if job else m.session
+            line = f"export ORCHE_SESSION={shlex.quote(name)}\n" if name else "unset ORCHE_SESSION\n"
         lead = ""
         if os.path.exists(env_file):
             with open(env_file, encoding="utf-8") as fh:
@@ -264,12 +266,12 @@ def main():
             return 0
         _write_path()
         source = payload.get("source")
-        if payload.get("agent_id") or source not in SOURCES or source == "fork" and os.environ.get("CLAUDE_JOB_DIR"):
+        if payload.get("agent_id") or source not in SOURCES:
             return 0
         from orche import registry, roster
         r = roster.Roster(registry.load())
-        who = r.identify(payload.get("cwd") or os.getcwd(), transcript=payload.get("transcript_path"))
-        _write_path(who)        # a Main known by its transcript name: its commands get ORCHE_SESSION
+        who = r.of_hook(payload)
+        _write_path(who)        # a Main known by its name: its commands get ORCHE_SESSION
         roster.note_pane(who)   # Main's terminal for the bell; a Main outside Orche's pane command is marked
         from orche import staff
         key = staff.project_of(r.reg, who.session)

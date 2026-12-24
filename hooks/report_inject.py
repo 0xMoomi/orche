@@ -86,7 +86,7 @@ def main():
             return 0
         from orche import inbox, registry, roster, triage
         r = roster.Roster(registry.load())
-        who = r.identify(payload.get("cwd") or os.getcwd(), transcript=payload.get("transcript_path"))
+        who = r.of_hook(payload)
         roster.note_pane(who)   # Main's terminal for the bell; a Main outside Orche's pane command is marked
         from orche import staff
         if staff.is_staff(who.session):

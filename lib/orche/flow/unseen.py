@@ -50,8 +50,8 @@ def read(project) -> dict:
 
 
 def _here() -> bool:
-    """The hook runs in Main's own window, not in a headless run or a background copy of its session."""
-    return not (os.environ.get("ORCHE_RUNNER") or os.environ.get("CLAUDE_JOB_DIR"))
+    """The hook runs in Main's own window, also one moved to the background, not in a headless run."""
+    return not os.environ.get("ORCHE_RUNNER")
 
 
 def _reply(d):

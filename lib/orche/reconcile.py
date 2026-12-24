@@ -13,7 +13,7 @@ reconcile/heartbeat.json last. Classes:
   one closed first, deliver.reopen_pane; no nudge when nothing waits),
   an active division/feature woken (`hr.wake`), then `orche nudge`, REOPEN_CAP a day (`reopens:<session>`, STALL_S apart);
   past the cap one escalation; a dormant or paused unit is never woken: one urgent `info` to Main; never a
-  Main that still runs under another title (_under_another_title);
+  Main that still runs in the background or under another title (_runs_elsewhere);
 - unread Main past CAP nudges (accepted, nothing drained: the pane runs without Orche's identity, e.g.
   a tab Orca restored with its own `claude --resume`): before the escalation one repair, within
   REOPEN_CAP a day: every Main pane closed and Main reopened through `hr.project_pane` (resume; its
@@ -110,7 +110,8 @@ import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import __version__, brief, config, inbox, log, notify, orca, paths, procs, registry, roster, staff, units, util
+from . import (__version__, brief, config, inbox, log, notify, orca, paths, procs, registry, roster, staff, units, util,
+               watch)
 from .flow import guard, lineage, owner, usage
 from .runs import progress
 
@@ -512,16 +513,19 @@ def _outside(m, terms, now, hush) -> list:
                       info={"at": marker.get("at")})]
 
 
-def _under_another_title(reg, r, m, terms) -> bool:
+def _runs_elsewhere(reg, r, m, terms) -> bool:
     """Main `m`, whose title no pane has, still runs: the process its hooks recorded is alive on its terminal
-    (notify._pane) and a connected pane on the project folder has a title Orche does not know (a tab the owner
-    renamed). Opening Main's pane then would run its conversation twice."""
+    (notify.running). Moved to the background (`job`) it needs no pane while it listens on its wake file; in a tab
+    the owner renamed (a connected pane on the project folder with a title Orche does not know), opening Main's
+    pane would run its conversation twice."""
+    rec = notify.running(m.session)
+    if not rec or rec.get("job"):
+        return bool(rec) and watch.marker(m.session) is not None
     root = units.project_root(reg, m.project)
-    return (root is not None and any(
+    return root is not None and any(
         not orca.disconnected(t) and t.get("worktreePath") and r.member(title) is None
         and os.path.realpath(t["worktreePath"]) == os.path.realpath(root)
         for title, first in terms.items() for t in (first, *first.get("twins", [])))
-        and notify._pane(m.project) is not None)
 
 
 def observe(reg, now, keys=None, wake=True, terms=None, cfg_all=None, hush=False) -> list:
@@ -564,7 +568,7 @@ def observe(reg, now, keys=None, wake=True, terms=None, cfg_all=None, hush=False
                                  ready=_quiet(terms[session]) and not inbox.nudged(session)
                                  and deliver.lock_free(session),
                                  count=len(waking), sender=first, kind=m.kind))
-        elif dead or m.kind != "main" or not _under_another_title(reg, r, m, terms):
+        elif dead or m.kind != "main" or not _runs_elsewhere(reg, r, m, terms):
             out.append(Condition("closed", f"closed:{session}:{episode}", m.project, session, age,
                                  ready=not hush, count=len(waking), sender=first, kind=m.kind,
                                  status="active" if _wakes_head(m) else m.status,

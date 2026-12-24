@@ -70,8 +70,8 @@ def plugin_install_path(plugin_id) -> Path | None:
     return None
 
 
-def _names(path, session) -> bool:
-    """True when the transcript records `session` as its name (`custom-title` or `agent-name`)."""
+def _names(path, *sessions) -> str | None:
+    """The first of `sessions` the transcript records as its name (`custom-title` or `agent-name`), else None."""
     try:
         with open(path, "rb") as fh:
             for raw in fh:
@@ -81,11 +81,12 @@ def _names(path, session) -> bool:
                     rec = json.loads(raw)
                 except ValueError:
                     continue
-                if session in (rec.get("customTitle"), rec.get("agentName")):
-                    return True
+                name = next((s for s in sessions if s in (rec.get("customTitle"), rec.get("agentName"))), None)
+                if name:
+                    return name
     except OSError:
         pass
-    return False
+    return None
 
 
 def session_id(folder, session):
@@ -121,13 +122,19 @@ def pane_command(session, *, resume, cwd=None, proj=None) -> str:
     or model picked in the session (`/effort`, `/model`) above the flags, so the owner's own choice still wins
     in that pane.
 
+    A Main that runs in the background (its PANE record's `job`, roster.note_pane) is attached to instead
+    (`claude attach <id>`): `claude --resume` refuses its session, and an older one would be a second Main.
+
     Prefixed with `session_env(session)`. The one builder for every Orche pane, Main included."""
-    from .. import staff   # at call time, as in project_pane: hr's import-time modules are pinned
+    from .. import notify, staff   # at call time, as in project_pane: hr's import-time modules are pinned
+    claude = f"{session_env(session)}{config.load().get('claude_bin', 'claude')}"
+    job = notify.running(session).get("job") if resume else None
+    if job:
+        return f"{claude} attach {shlex.quote(job)}"
     flag = resume_flag(session, cwd) if resume else f"--name {session}"
     model, effort = staff.main_model(proj)
     pin = f"--model {shlex.quote(model)} --effort {effort} " if str(session).startswith("main-") else ""
-    return (f"{session_env(session)}{config.load().get('claude_bin', 'claude')} "
-            f"--permission-mode bypassPermissions {pin}{flag}")
+    return f"{claude} --permission-mode bypassPermissions {pin}{flag}"
 
 
 def open_pane(worktree_id, session, command, *, dry_run=False):

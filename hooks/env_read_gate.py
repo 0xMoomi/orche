@@ -123,6 +123,15 @@ def staff_reason(tool, tool_input, session):
     return staff.reason(tool, tool_input)
 
 
+def _session(payload):
+    """ORCHE_SESSION, for the role rules: in a session that Claude Code's background service hosts, which has the
+    environment of another window, its own first (roster.own_env)."""
+    if os.environ.get("CLAUDE_JOB_DIR"):
+        from orche import roster
+        roster.own_env(payload)
+    return os.environ.get("ORCHE_SESSION")
+
+
 def _log_denial(tool, reason):
     """One events line per denial: the gate, the session, the tool and the reason's first 80 characters
     (the reason names only the matched token or path; never file contents or the command). Best-effort."""
@@ -142,10 +151,11 @@ def main():
             return 0
         tool, tool_input = payload.get("tool_name"), payload.get("tool_input") or {}
         reason = (jevgate.reason(tool, tool_input) or envgate.reason(tool, tool_input)
-                  or transcript_reason(tool, tool_input)
-                  or wait_reason(tool, tool_input, os.environ.get("ORCHE_SESSION"))
-                  or heavy_reason(tool, tool_input, os.environ.get("ORCHE_SESSION"))
-                  or staff_reason(tool, tool_input, os.environ.get("ORCHE_SESSION")))
+                  or transcript_reason(tool, tool_input))
+        if reason is None:
+            me = _session(payload)
+            reason = (wait_reason(tool, tool_input, me) or heavy_reason(tool, tool_input, me)
+                      or staff_reason(tool, tool_input, me))
         if reason is None:
             return 0
     except Exception as exc:  # noqa: BLE001 - gates allow on internal error

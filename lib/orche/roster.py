@@ -9,11 +9,37 @@ from pathlib import Path
 from . import registry, units
 
 ENV = "ORCHE_SESSION"
+JOB = "CLAUDE_JOB_DIR"   # set in a session that Claude Code's background service hosts (`claude agents`), only there
 
 
 def env_session(env=None) -> str | None:
     """$ORCHE_SESSION from `env` (a mapping; default os.environ at call time); None when unset or empty."""
     return (os.environ if env is None else env).get(ENV) or None
+
+
+def own_env(payload, r=None) -> None:
+    """For a hook: make ORCHE_SESSION its session's own (`r`: the Roster, else one of the registry). The background
+    service gives every session it hosts (JOB) the environment of the window that started the service, maybe another
+    project's Main, so there the session's name decides. A Main or a Staff the owner moved there (`/bg`, `←` on an
+    empty prompt) keeps its name; the copy `/fork` makes gets one of its own, and a session dispatched there, or
+    started ahead of one, has none."""
+    if not os.environ.get(JOB):
+        return
+    from . import staff
+    r = r or Roster(registry.load())
+    name = _name(payload, *r.sessions(), *map(staff.session_of, r.reg.get("projects", {})))
+    os.environ.pop(ENV, None)
+    if name:
+        os.environ[ENV] = name
+
+
+def _name(payload, *known) -> str | None:
+    """Which of the session names `known` the session has that a hook's `payload` comes from: its `session_title`
+    (SessionStart and the prompt hook get it), else one in its transcript, which a session just moved to the
+    background lacks until it works. None: none of them."""
+    from .hr import panes   # hr imports the roster: resolved at call time
+    title, path = payload.get("session_title"), payload.get("transcript_path")
+    return title if title in known else panes._names(path, *known) if path else None
 
 
 def actor(env=None) -> str:
@@ -39,11 +65,13 @@ def note_pane(who, env=None) -> None:
     (notify.terminal: from the hook's parent up to the first process with a controlling terminal, Main's
     `claude`) goes to notify.PANE in Main's inbox folder, {pid, tty, at}, for the bell (notify.ring): inside
     and outside Orche's pane command alike (an outside Main sits in the same Orca tab), never for a headless
-    run (ORCHE_RUNNER). Main identified without ORCHE_SESSION (the transcript rule: Orca relaunched a plain
-    `claude` in Main's tab, so the pane lacks Orche's env and flags): write the OUTSIDE marker in Main's
-    inbox folder, once (an existing one is kept as it is). Main's own Orche pane (ORCHE_SESSION names it,
-    and no headless run's ORCHE_RUNNER): remove it. The heartbeat reopens a marked Main (reconcile, class
-    `outside`). Never raises."""
+    run (ORCHE_RUNNER). A Main moved to the background (JOB) has a terminal of the service's, which shows only
+    where someone attached to it: its record also gets `job`, the id `claude attach` takes, and `window`, the
+    record of the window it came from. Main identified without ORCHE_SESSION (by its name: Orca relaunched a
+    plain `claude` in Main's tab, so the pane lacks Orche's env and flags): write the OUTSIDE marker in Main's
+    inbox folder, once (an existing one is kept as it is). Main's own (ORCHE_SESSION names it, also in the
+    background: own_env; and no headless run's ORCHE_RUNNER): remove it. The heartbeat reopens a marked Main
+    (reconcile, class `outside`). Never raises."""
     m = who.member
     if m is None or m.kind != "main":
         return
@@ -59,6 +87,9 @@ def note_pane(who, env=None) -> None:
             path.unlink(missing_ok=True)
         pane = None if env.get("ORCHE_RUNNER") else notify.terminal()
         if pane is not None:
+            if env.get(JOB):
+                last = notify.record(m.session)
+                pane |= {"job": Path(env[JOB]).name, "window": last.get("window") if "job" in last else last}
             util.write_json(folder / notify.PANE, pane)
     except Exception as exc:  # noqa: BLE001 - a hook never fails on it
         from . import log
@@ -67,13 +98,13 @@ def note_pane(who, env=None) -> None:
 
 def lost_name(who, title, env=None) -> str | None:
     """The session name this pane must get back, or None: `title` (the prompt hook's `session_title`; None when the
-    session has no name) is no longer it. `/branch` names the session `<first prompt> (Branch)` and `/clear <name>`
-    leaves it unnamed, while Orche finds a pane and Main's conversation by that name. Only for a pane of Orche's
-    own (ORCHE_SESSION is its name) or a Main known by its transcript; never for a headless run (ORCHE_RUNNER) or
-    a background session (CLAUDE_JOB_DIR: `/fork` runs a copy beside the pane)."""
+    session has no name) is no longer it. `/branch` names the session `<first prompt> (Branch)`, `/clear <name>`
+    leaves it unnamed, and a move to the background can number it (`main-x (2)`), while Orche finds a pane and
+    Main's conversation by that name. Only for a pane of Orche's own (ORCHE_SESSION is its name) or a Main known
+    by its name; never for a headless run (ORCHE_RUNNER)."""
     from . import staff
     env = os.environ if env is None else env
-    if not who.session or title == who.session or env.get("ORCHE_RUNNER") or env.get("CLAUDE_JOB_DIR"):
+    if not who.session or title == who.session or env.get("ORCHE_RUNNER"):
         return None
     own, m = env_session(env), who.member
     known = staff.is_staff(who.session) if m is None else m.status != "retired" and (own or m.kind == "main")
@@ -287,15 +318,20 @@ class Roster:
                 return key if key in self.reg.get("projects", {}) else None
         return None
 
-    def identify(self, cwd, env=None, transcript=None) -> Identity:
+    def of_hook(self, payload) -> Identity:
+        """Who the session is that a hook's `payload` comes from: identify() by its environment (own_env first), its cwd
+        and its name."""
+        own_env(payload, self)
+        return self.identify(payload.get("cwd") or os.getcwd(), named=lambda name: _name(payload, name))
+
+    def identify(self, cwd, env=None, named=None) -> Identity:
         """D2: a non-empty env is authoritative, else the place's unit when it has a session, else the
-        project's Main when the cwd is its main checkout and `transcript` (the hook payload's
-        `transcript_path`) is named Main's session, else unidentified.
+        project's Main when the cwd is its main checkout and the session is named Main's (`named`, a test of a
+        name: of_hook), else unidentified.
 
         Without ORCHE_SESSION the member is the record at the worktree (possibly a retired twin); callers use
-        `who.member` and never look the session up again. The transcript rule covers a Main pane Orca
-        restored with its own `claude --resume` (no Orche prefix); a session there under another name stays
-        unidentified.
+        `who.member` and never look the session up again. The name rule covers a Main pane Orca restored with
+        its own `claude --resume` (no Orche prefix); a session there under another name stays unidentified.
         """
         session = env_session(env)
         if session:
@@ -303,11 +339,9 @@ class Roster:
         place = self.place(cwd)
         if place.unit is not None and place.unit.session:
             return Identity(place.unit.session, place.unit, place)
-        main = self.main(place.project) if place.unit is None and transcript else None
-        if main is not None:
-            from .hr import panes   # hr imports the roster: resolved at call time
-            if panes._names(transcript, main.session):
-                return Identity(main.session, main, place)
+        main = self.main(place.project) if place.unit is None and named else None
+        if main is not None and named(main.session):
+            return Identity(main.session, main, place)
         return Identity(None, None, place)
 
     def recipient(self, session, sender=None) -> str | None:

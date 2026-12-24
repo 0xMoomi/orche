@@ -25,7 +25,7 @@ import time
 
 from . import config, log, shell, units, util
 
-PANE = ".pane"      # inbox/<main-p>/: {pid, tty, at}: the terminal of Main's `claude` (roster.note_pane)
+PANE = ".pane"      # inbox/<main-p>/: {pid, tty, at[, job, window]}: the terminal of Main's `claude` (roster.note_pane)
 TTY = re.compile(r"^/dev/(?:tty[a-z0-9]+|pts/\d+)$")      # macOS `ttys013`, Linux `pts/3`
 PS_S = 0.5          # a `ps` call, and the whole walk up from a hook, take at most this long
 UP = 8              # processes walked up from a hook's parent at most
@@ -79,17 +79,38 @@ def terminal(pid=None, now=None):
     return None
 
 
-def _pane(project):
-    """The terminal path recorded for `project`'s Main (PANE) while `ps` still names it that pid's
-    terminal; None otherwise (no Main, no record, a path TTY does not match, a dead pid)."""
-    from . import inbox, registry, roster
-    main = roster.Roster(registry.load()).main(project)
-    rec = (util.read_dict(inbox.box(main.session) / PANE) if main is not None else None) or {}
-    pid, tty = rec.get("pid"), rec.get("tty")
+def record(session) -> dict:
+    """Main `session`'s PANE record; {} when there is none or it cannot be read."""
+    from . import inbox
+    try:
+        return util.read_dict(inbox.box(session) / PANE) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def running(session) -> dict:
+    """Main `session`'s PANE record while the `claude` it names still runs on its terminal, else {}."""
+    rec = record(session)
+    return rec if _live(rec) else {}
+
+
+def _live(rec):
+    """The terminal path of a {pid, tty} record while `ps` still names it that pid's terminal; None otherwise (no
+    record, a path TTY does not match, a dead pid)."""
+    pid, tty = (rec or {}).get("pid"), (rec or {}).get("tty")
     if type(pid) is not int or not isinstance(tty, str) or not TTY.fullmatch(tty):
         return None
     row = PS(pid, PS_S)
     return tty if row is not None and row[1] == tty else None
+
+
+def _pane(project):
+    """The terminal that shows `project`'s Main, or None: for a Main moved to the background the window it came from
+    while that still runs (`←` leaves Claude Code's list of agents there), else Main's own (PANE)."""
+    from . import registry, roster
+    main = roster.Roster(registry.load()).main(project)
+    rec = record(main.session) if main is not None else {}
+    return _live(rec.get("window")) or _live(rec)
 
 
 def ring(project, *, kind) -> bool:

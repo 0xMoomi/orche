@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import support  # noqa: F401  (puts lib/ on sys.path)
-from orche import inbox, staff
+from orche import inbox, notify, staff, util
 from orche.hr import panes
 from orche.janitor import discover
 
@@ -114,6 +114,19 @@ class MainResumesTest(support.TempHomeCase):
         got = [(p["from"], p["to"], p["status"], p["urgent"], p["summary"]) for _f, p in inbox.pending("main-acme")]
         self.assertEqual(got, [("orche", "main-acme", "info", True, panes.RESUMED)])
         self.assertTrue(panes.RESUMED.startswith("resumed: "))
+
+    def test_a_main_that_runs_in_the_background_is_attached_to(self):
+        """Its new pane shows the session that runs there: `claude --resume` refuses it, and an older conversation of
+        Main's name would run beside it. Once its process ended it is resumed; onboarding always starts fresh."""
+        util.write_json(inbox.box("main-acme") / notify.PANE, {"pid": 4242, "tty": "/dev/ttys014", "job": "5e218916"})
+        for alive in (True, False):
+            with self.subTest(alive=alive), \
+                    mock.patch.object(notify, "PS", lambda pid, timeout: (1, "/dev/ttys014") if alive else None):
+                panes.project_pane("acme", self.proj, dry_run=False, switch=False)
+                command = self.opened.pop()
+                self.assertTrue(command.startswith(f"{panes.session_env('main-acme')}claude "), command)
+                self.assertTrue(command.endswith("claude attach 5e218916" if alive else f"--resume {ID_NEW}"), command)
+                self.assertTrue(panes.pane_command("main-acme", resume=False).endswith("--name main-acme"))
 
     def test_every_main_pane_is_pinned_to_opus_xhigh_and_no_unit_pane_is(self):
         """Opus 5.6 starts at medium effort and the user settings' top-level `effortLevel` does not reach it,

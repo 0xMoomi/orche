@@ -2,7 +2,8 @@
 """SessionEnd hook: move an ended Orche session's scratchpad into the janitor trash (never deletes).
 
 Only sessions launched by Orche ($ORCHE_SESSION set) are touched; every other session's scratch is
-left to the janitor's age rule. Scratch root: $ORCHE_SCRATCH_ROOT, else /private/tmp/claude-<uid>;
+left to the janitor's age rule, also that of a session in the background, whose process Claude Code
+stops and starts again by itself (idle, an update). Scratch root: $ORCHE_SCRATCH_ROOT, else /private/tmp/claude-<uid>;
 candidates are <root>/*/<session_id>. Each move is recorded in ORCHE_HOME/graveyard.md and is
 undoable with `orche janitor undo <id>` (30-day trash). First, for any Orche member (also a Main without
 $ORCHE_SESSION) and a project's CEO Staff, the WATCH record that names this Claude session is removed
@@ -31,8 +32,7 @@ def _unwatch(payload):
         return
     try:
         from orche import registry, roster, staff, watch
-        who = roster.Roster(registry.load()).identify(payload.get("cwd") or os.getcwd(),
-                                                      transcript=payload.get("transcript_path"))
+        who = roster.Roster(registry.load()).of_hook(payload)
         if who.member is not None:
             watch.disarm(who.member.session, session_id)
         elif staff.is_staff(who.session):
@@ -50,7 +50,7 @@ def main():
         from orche import roster
         _unwatch(payload)
         me = roster.env_session()
-        if not me:
+        if not me or os.environ.get(roster.JOB):
             return 0
         session_id = str(payload.get("session_id") or "")
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{7,}", session_id):

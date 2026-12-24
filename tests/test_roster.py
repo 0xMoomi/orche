@@ -1,5 +1,6 @@
 """Roster tables: identity, place, members, recipient and TO resolution."""
 import copy
+import json
 import os
 import subprocess
 import sys
@@ -188,21 +189,58 @@ class IdentifyTest(RosterCase):
         self.assertEqual(who.place.project, "acme")
         self.assertEqual(calls, seen)
 
-    def test_main_checkout_without_env_is_main_only_when_the_transcript_is_named_main(self):
+    def transcript(self, name):
+        path = self.root / f"{name}.jsonl"
+        path.write_text('{"type":"user"}\n' + json.dumps({"type": "custom-title", "customTitle": name}) + "\n")
+        return path
+
+    def of_hook(self, cwd, env=None, title=None, transcript=None):
+        """Who the session of a hook payload is, with `env` alone of the two names in the hook's environment."""
+        payload = {"cwd": str(self.root / cwd), "transcript_path": str(transcript) if transcript else None,
+                   **({"session_title": title} if title else {})}
+        with mock.patch.dict(os.environ, env or {}):
+            for name in {ENV, roster.JOB} - set(env or {}):
+                os.environ.pop(name, None)
+            who = self.r.of_hook(payload)
+            self.own = roster.env_session()     # what the hook goes on with, and hands to what it starts
+            return who
+
+    def test_main_checkout_without_env_is_main_only_when_the_session_is_named_main(self):
         """An Orca-restored Main pane (`claude --resume`, no ORCHE_SESSION) in the main checkout is Main
-        when its transcript carries Main's name; any other session there stays unidentified."""
-        named, other = self.root / "named.jsonl", self.root / "other.jsonl"
-        named.write_text('{"type":"user"}\n{"type":"custom-title","customTitle":"main-acme"}\n')
-        other.write_text('{"type":"custom-title","customTitle":"side-work"}\n')
-        who = self.r.identify(self.root / "acme/src", {}, transcript=str(named))
-        self.assertEqual((who.session, who.member), ("main-acme", self.r.member("main-acme")))
+        when its transcript or its title carries Main's name; any other session there stays unidentified."""
+        named, other = self.transcript("main-acme"), self.transcript("side-work")
+        for seen in ({"transcript": named}, {"title": "main-acme"}):
+            who = self.of_hook("acme/src", **seen)
+            self.assertEqual((who.session, who.member), ("main-acme", self.r.member("main-acme")))
         for cwd, path in (("acme/src", other), ("acme/src", None), ("acme/src", self.root / "gone.jsonl"),
                           ("beta", named), ("elsewhere", named)):
             with self.subTest(cwd=cwd, path=path):
-                who = self.r.identify(self.root / cwd, {}, transcript=str(path) if path else None)
-                self.assertIsNone(who.session)
-        unit = self.r.identify(self.root / "acme-build", {}, transcript=str(named))
-        self.assertEqual(unit.session, "div-acme-build")              # a unit worktree keeps its unit
+                self.assertIsNone(self.of_hook(cwd, transcript=path).session)
+        self.assertEqual(self.of_hook("acme-build", transcript=named).session, "div-acme-build")   # its worktree's unit
+
+    def test_a_background_session_is_who_its_name_says(self):
+        """Claude Code's background service gives every session it hosts the environment of the window that started it
+        (measured with 2.1.354 to 2.1.357). A Main or a Staff the owner moves there (`/bg`, `←` on an empty prompt)
+        keeps its name, first only as the payload's title: its transcript comes with its first work. The copy `/fork`
+        makes has a name of its own; a session dispatched there, and the one started ahead of it, has none."""
+        main, staff, copied = map(self.transcript, ("main-acme", "staff-acme", "main-acme ⑂ try it"))
+        for env, title, path, cwd, who in (
+                ("main-acme", "main-acme", None, "acme", "main-acme"),      # its own window started the service
+                ("main-beta", "main-acme", None, "acme", "main-acme"),      # another project's Main had started it
+                ("staff-acme", None, main, "acme", "main-acme"),            # only two hooks get a title
+                (None, "main-acme", None, "acme", "main-acme"),
+                (None, None, main, "elsewhere", "main-acme"),               # wherever its last command left it
+                ("main-acme", "staff-acme", None, "elsewhere", "staff-acme"),
+                (None, None, staff, "elsewhere", "staff-acme"),
+                ("main-acme", None, copied, "acme", None),
+                ("main-acme", None, None, "acme", None),
+                ("main-acme", None, copied, "acme-build", "div-acme-build")):
+            with self.subTest(env=env, title=title, path=path and path.stem, cwd=cwd):
+                own = {roster.JOB: "/tmp/job", **({ENV: env} if env else {})}
+                self.assertEqual(self.of_hook(cwd, own, title, path).session, who)
+                self.assertEqual(self.own, who if title or path not in (None, copied) else None)
+        for name in ("main-acme", "main-gone"):                             # in a pane, its environment
+            self.assertEqual((self.of_hook("acme", {ENV: name}, "other").session, self.own), (name, name))
 
     def test_unit_lookup_does_not_walk_for_the_project(self):
         calls = self._counting()

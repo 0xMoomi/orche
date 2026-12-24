@@ -479,8 +479,7 @@ def log_refusal(me, blocks, refused, rules=()):
 def handle_stop_failure(payload: dict) -> None:
     """StopFailure hook (a turn ended on an API error; Stop does not fire): re-arm the wake as Stop does.
     Claude Code ignores the output; only the side effect matters."""
-    who = roster.Roster(registry.load()).identify(payload.get("cwd") or os.getcwd(),
-                                                  transcript=payload.get("transcript_path"))
+    who = roster.Roster(registry.load()).of_hook(payload)
     if who.member is not None and who.member.kind == "main":
         unseen.replied(who.member.project, _turn(who.session), 0)     # the newest thing there tells nothing
     if who.session:
@@ -513,7 +512,7 @@ def handle_stop(payload: dict, started=None):
     tpath = payload.get("transcript_path")
     _msg_id, text = final_text(payload)
     r = roster.Roster(registry.load())
-    who = r.identify(cwd, transcript=tpath)
+    who = r.of_hook(payload)
     me = who.session
     if me:
         units.touch_activity(me)

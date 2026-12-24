@@ -3,6 +3,19 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.26.1 — 2026-12-24
+
+### Fixed
+
+- A Main you moved to the background is still Main. Pressing `←` on an empty prompt, or `/bg`, moves the conversation
+  to a session that Claude Code runs in the background, and you open it again from its list of agents. Orche took it
+  for a copy: it forgot what you had seen there, could wake it only by typing, rang its reminders where nobody sees
+  them, and could open a window that Claude Code refuses. Now Main takes its reports in there, its reminders ring the
+  window it came from, and a window Orche opens shows that same Main. A Staff you moved there is still Staff.
+- A background session no longer acts under another window's name. Claude Code starts all of them with the environment
+  of the window that first used the background, so one project's Main could take in another project's reports, and an
+  agent you started from the list could pass for Main.
+
 ## 0.26.0 — 2026-12-24
 
 ### Changed

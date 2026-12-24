@@ -149,6 +149,7 @@ def _errand_allows(payload) -> bool:
 def decide(payload):
     """Deny reason, or None to stay silent."""
     from orche import registry, roster, staff, units
+    roster.own_env(payload)
     if staff.is_staff(os.environ.get("ORCHE_SESSION")):
         if os.environ.get("ORCHE_RUNNER") and _errand_allows(payload):
             return None

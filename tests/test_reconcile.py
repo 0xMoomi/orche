@@ -15,7 +15,8 @@ from contextlib import redirect_stderr, redirect_stdout
 import support
 from unittest import mock
 
-from orche import brief, cmd_status, deliver, hr, inbox, janitor, notify, orca, procs, reconcile, registry, roster, runs, shell, units, util
+from orche import (brief, cmd_status, deliver, hr, inbox, janitor, notify, orca, procs, reconcile, registry, roster,
+                   runs, shell, units, util, watch)
 from orche.flow import guard
 from test_registry import load_cli
 from test_deliver import DeadPane
@@ -686,9 +687,21 @@ class ClosedMainTest(ReconcileCase):
         for alive, panes, reopened in ((True, [other], False), (True, [{**other, "worktreePath": "/elsewhere"}], True),
                                        (True, [{**other, "connected": False}], True), (False, [other], True)):
             with self.subTest(alive=alive, panes=panes), \
-                    mock.patch.object(reconcile.notify, "_pane", lambda p: "/dev/ttys013" if alive else None):
+                    mock.patch.object(reconcile.notify, "running", lambda s: {"pid": 1} if alive else {}):
                 reconcile.state_path().unlink(missing_ok=True)
                 (self.home / "fake-orca.json").write_text(json.dumps({"terminal list": {"terminals": panes}}))
+                self.assertEqual([ln.split(" pane")[0] for ln in self.run_at(0)[1]],
+                                 ["reopen main-acme-shop"] if reopened else [])
+
+    def test_a_main_in_the_background_needs_no_pane_while_it_listens(self):
+        """Moved there (`/bg`, `←` on an empty prompt) it takes its wakes from its file, whatever tabs there are. One
+        that does not listen gets a pane that shows it, and one whose process Claude Code stopped is reopened."""
+        for running, listens, reopened in (({"job": "5e218916"}, True, False), ({"job": "5e218916"}, False, True),
+                                           ({}, True, True)):
+            with self.subTest(running=running, listens=listens), \
+                    mock.patch.object(reconcile.notify, "running", lambda s: running):
+                reconcile.state_path().unlink(missing_ok=True)
+                watch.arm("main-acme-shop", "sess-1") if listens else watch.disarm("main-acme-shop")
                 self.assertEqual([ln.split(" pane")[0] for ln in self.run_at(0)[1]],
                                  ["reopen main-acme-shop"] if reopened else [])
 

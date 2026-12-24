@@ -340,6 +340,19 @@ class BellTest(support.TempHomeCase):
         self.assertEqual(self.rung, ["/dev/ttys013"])
         self.assertIn("notify kind=owner project=acme-shop ok=1\n", self.events())
 
+    def test_a_main_in_the_background_rings_the_window_it_came_from(self):
+        """Its own terminal is the background service's: a bell there shows only while someone is attached. `←` leaves
+        the window with Claude Code's list of agents; once that window ended, its own terminal is what is left."""
+        self.pane({"pid": 66, "tty": "/dev/ttys014", "job": "5e218916", "window": {"pid": 42, "tty": "/dev/ttys007"}})
+        self.table = {66: (1, "/dev/ttys014"), 42: (1, "/dev/ttys007")}
+        self.assertTrue(notify.ring("acme-shop", kind="owner"))
+        del self.table[42]
+        self.assertTrue(notify.ring("acme-shop", kind="owner"))
+        self.assertEqual(self.rung, ["/dev/ttys007", "/dev/ttys014"])
+        self.assertEqual(notify.running("main-acme-shop")["job"], "5e218916")
+        del self.table[66]
+        self.assertEqual((notify.ring("acme-shop", kind="owner"), notify.running("main-acme-shop")), (False, {}))
+
     def test_ring_refuses_what_it_cannot_confirm(self):
         cases = {"no record": None,
                  "a dead pid": {"pid": 9, "tty": "/dev/ttys013"},
