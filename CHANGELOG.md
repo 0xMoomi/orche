@@ -3,6 +3,15 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.26.2 — 2026-12-24
+
+### Fixed
+
+- Main no longer stops halfway through a turn while you are away. Woken by a report, it could write "I am preparing the
+  next brief" and end there: no brief went out, and that one line was all you found at the bottom of the window. Orche
+  now sends such a turn back once, so Main does what it announced and then writes the report. The same happens when
+  Main was shown what you have not seen and answers with its closing line alone.
+
 ## 0.26.1 — 2026-12-24
 
 ### Fixed

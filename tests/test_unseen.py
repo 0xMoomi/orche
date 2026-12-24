@@ -100,11 +100,14 @@ class WindowCase(HookCase):
         return inbox.handle_prompt(payload, time.monotonic(), r, who)
 
     def reply(self, text, minutes=1, **payload):
-        """Main's reply ends `minutes` after its turn began (the Stop hook)."""
+        """Main's reply ends `minutes` after its turn began (the Stop hook). One that tells nothing goes back once
+        (dispatch._unfinished): here Main then ends with the same words."""
         self.later(minutes)
+        stop = {"last_assistant_message": text, "cwd": str(self.repo), "session_id": "s1", **payload}
         with mock.patch.dict(os.environ, {"ORCHE_SESSION": MAIN}), mock.patch.object(owner, "_orca"):
-            code, _msg = dispatch.handle_stop({"last_assistant_message": text, "cwd": str(self.repo),
-                                               "session_id": "s1", **payload})
+            code, _msg = dispatch.handle_stop(stop)
+            if code:
+                code, _msg = dispatch.handle_stop({**stop, "stop_hook_active": True})
         self.assertEqual(code, 0)
 
     def finished(self, goal, summary="Finished", minutes=30, **kw):

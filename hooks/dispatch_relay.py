@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Stop hook: gate completion claims, run the overnight predicate, re-arm the inbox wake.
+"""Stop hook: gate completion claims, run the overnight predicate, send back a Main turn that Orche started and that
+ends before its report, re-arm the inbox wake.
 It relays nothing: briefs go out through `orche dispatch` (a fenced block in the reply is plain text).
 
 Exit 2 + stderr makes the model continue with the message; exit 0 lets it stop. Fail-open.

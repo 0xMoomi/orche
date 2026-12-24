@@ -1240,9 +1240,9 @@ lineage of the division's newest brief and names that unit as parent. From Main:
 wrote its prompt, above) starts one lineage shared by all its briefs (the first brief's unit); any other turn whose
 injected pointers name exactly one lineage joins it, otherwise it starts one. The prompt hook records the turn in
 `ORCHE_HOME/sessions/<slug>.turn.json {owner, lineages, at, started}` (`read` when a prompt inside the turn read
-the inbox again, `asked` when the owner wrote it into a turn they did not start; `unseen`, R-VIS-7). Triage briefs
-start a new lineage. Report pointers (`orche report`, runner filing, `unrun`, `lost`) carry `lineage` and, when
-there is one, `parent`.
+the inbox again, `asked` when the owner wrote it into a turn they did not start, `back` once Stop sent the turn back
+for its report, §8.8; `unseen`, R-VIS-7). Triage briefs start a new lineage. Report pointers (`orche report`,
+runner filing, `unrun`, `lost`) carry `lineage` and, when there is one, `parent`.
 
 | Rule | Refuses | Threshold |
 |---|---|---|
@@ -1355,7 +1355,15 @@ re-notification schedule runs on from the first:
 | `OWNER: <the decision or step, with its default>` | records the project's ask (replacing an open one); no ring |
 | `DONE: <the result>` | closes the open ask (`closed_at`) and records the `done` notice; no ring |
 | `RUNNING: <what runs now>` | nothing |
-| anything else | nothing; events `owner untagged project=<p>` |
+| anything else | nothing; events `owner untagged project=<p>` (a turn Orche started: first sent back once, below) |
+
+A turn that Orche started has nobody there to say go on. When Main ends it without a closing line (it named its next
+step and stopped), or with a closing line alone although the turn was shown what the owner has not seen (R-VIS-7),
+the Stop hook sends it back once (exit 2, `dispatch.UNFINISHED`): do now what the reply announces, then reply again as
+Orche's last line asked, from the beginning. Events `main sent back project=<p> tag=<t> lines=<n>[ unseen=<n>]`. Once a
+turn, which the turn record keeps (`back`): `stop_hook_active` cannot tell, because Claude Code sets it from the first
+Stop on in a turn that the wake file started. Not in a headless run, and not in a turn whose reply goes to Staff alone
+(§4.14).
 
 Before it acts on the closing line, the Stop hook logs every Main reply as events `main reply project=<p>
 by=<owner|orche|unknown> tag=<OWNER|DONE|RUNNING|none> lines=<n>`: who started the turn (the prompt hook's turn
@@ -1472,7 +1480,7 @@ or a key cannot be read.
 | R-FLOW-3 | Post-time shaping: a unit's report repeating the previous one since W (same sender, unit, inbox, `brief_rev` and `status`) is posted `quiet: true` with `repeat: n`; `orche status` shows `looping:` at n ≥ 3. (§8.7) |
 | R-FLOW-4 | Lineage: every brief carries `lineage: <id>   parent: <unit\|->`; an owner turn starts one lineage, a wake turn naming one lineage joins it, a division's brief inherits its newest brief's lineage with that unit as parent; AMEND keeps both; report pointers carry them. (§8.7) |
 | R-FLOW-5 | Lineage batch and close (R24): a unit's report that would wake waits (`quiet: "batch"`) while its recipient still waits on another unit of the lineage; blocked, question, owner steps and urgent pointers wake at once; the report that settles the last awaited unit (a head's unit only once the head reported after its workers) posts one waking close (Main's writes LINEAGE.md, once per signature); the heartbeat posts a missed close and wakes a hold whose units are past their TIMEBOX or that is 24 h old. Main writes the final report once, at the close it does not continue, from LINEAGE.md; any other wake gets the closing line alone. (§8.7) |
-| R-FLOW-6 | Closing line: Main ends every reply with one tagged line — `RUNNING: <what runs>`, `OWNER: <decision or step, default>` or `DONE: <result>`; the Stop hook reads the last non-empty line outside fences. OWNER records the ask, DONE closes it, RUNNING and untagged lines record nothing; none rings (Orca's own notification covers the reply). The final report ends `DONE:` or the open `OWNER:` line word for word. Units only the owner can unblock end `STATUS: blocked` and one `OWNER: <exact step>` line (`--owner` on `orche report`). (§8.8) |
+| R-FLOW-6 | Closing line: Main ends every reply with one tagged line — `RUNNING: <what runs>`, `OWNER: <decision or step, default>` or `DONE: <result>`; the Stop hook reads the last non-empty line outside fences. OWNER records the ask, DONE closes it, RUNNING and untagged lines record nothing; none rings (Orca's own notification covers the reply). A turn Orche started goes back to Main once when it ends without that line. The final report ends `DONE:` or the open `OWNER:` line word for word. Units only the owner can unblock end `STATUS: blocked` and one `OWNER: <exact step>` line (`--owner` on `orche report`). (§8.8) |
 | R-FLOW-7 | Owner notification (the only path, the bell): Orca's own notification covers Main's closing line, so Orche sends none for it and rings Main's tab (one BEL byte to the terminal Main's hooks recorded; Orca shows it as its own notification while its Terminal Bell notifications are on) only for the reminders, guard refusals and the heartbeat's notices; a ring carries no text; no finish notice at a lineage's close (the close wakes Main, whose report Orca shows), no HR notice, and a secret request rings only when no dialog opens; a failed ring is a try; at most 1 per project per 300 s; re-notify an open ask 30, 60, 120 and 240 min after it, then none (the `owner:` status line stays); quiet hours `flow.quiet_hours` (23:00-08:00): nothing rings, one due then goes at the first pass after them; the heartbeat's 10-minute fallback turns an owner-waiting report with no tagged Main turn into an ask or notice; a `secret` ask is answered when its secrets are filled, and Main gets one resume `info` per asking unit once every secret its step names is filled (such a fill is the owner's word). Text is masked; events never carry it. (§8.8) |
 | R-FLOW-8 | Pause and resume: `orche flow pause <p>` writes `pause.json` (G8: every brief and AMEND refused; reconcile only drains; no owner-step notices); `orche flow resume <p>` succeeds only after an owner prompt newer than the pause (else exit 3). (§8.7) |
 
@@ -1976,7 +1984,7 @@ Common stdin JSON fields from Claude Code: `session_id`, `transcript_path`, `cwd
 
 | Hook | Event | Input used | Output convention | Responsibilities |
 |---|---|---|---|---|
-| `dispatch-relay` | Stop | `session_crons` (the session's own timers, §8.7); `last_assistant_message` (Implementation note: the transcript file is written asynchronously and can lag, so the hook input field is authoritative; `transcript_path` is parsed only when the field is absent; a relay is deduplicated per session by the hash of the message text), `stop_hook_active` | Exit 0 = allow stop. Exit 2 + stderr message = Claude continues with that message | Relays nothing (dispatch moved to `orche dispatch`, §4.1); touch the session's activity; re-arm the wake (R-INBOX-4); block completion claims without proof (the done gate, §14.11); block REPORT without memory-save; run finish predicate for night runs. Never types `/clear` or any slash command (R-MEM-3). MUST NOT loop: if `stop_hook_active` is true and nothing new to enforce, exit 0 (neither the done gate nor the night predicate runs then) |
+| `dispatch-relay` | Stop | `session_crons` (the session's own timers, §8.7); `last_assistant_message` (Implementation note: the transcript file is written asynchronously and can lag, so the hook input field is authoritative; `transcript_path` is parsed only when the field is absent; a relay is deduplicated per session by the hash of the message text), `stop_hook_active` | Exit 0 = allow stop. Exit 2 + stderr message = Claude continues with that message | Relays nothing (dispatch moved to `orche dispatch`, §4.1); touch the session's activity; re-arm the wake (R-INBOX-4); block completion claims without proof (the done gate, §14.11); send back once a Main turn that Orche started and that ends before its report (§8.8); block REPORT without memory-save; run finish predicate for night runs. Never types `/clear` or any slash command (R-MEM-3). MUST NOT loop: if `stop_hook_active` is true and nothing new to enforce, exit 0 (neither the done gate nor the night predicate runs then) |
 | `report-inject` | UserPromptSubmit | `prompt`, `cwd` | Exit 0; stdout is added to the model's context | Inject pending pointers with their reports inlined, within 9,500 characters (held notes at drain triggers, R-INBOX-2/3), and in Main's Orche turns the list of what the owner has not seen (R-VIS-7); in a Staff pane, its errand items and its turn record (R-ERRAND-4); remove the wake marker; stalled-worker marks; `[project]` tag resolution; Jev ②③ (phase 5) |
 | `env-read-gate` | PreToolUse | `tool_name`, `tool_input` | JSON `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny"|"ask"|"allow","permissionDecisionReason":"..."}}` | §10.5 |
 | `scope-gate` | PreToolUse | `tool_name`, `tool_input.file_path`, `cwd` | Same as above | Deny edits outside own worktree/scope; deny code edits from Main; a Staff errand's run writes only in its own unit folder (R-ERRAND-3) |
@@ -2127,7 +2135,7 @@ R-DISPATCH-9).
   (`done` >= type-check-only; `release-ready` >= unit-test-verified from a verifier other than the
   claimant) and `.orche/<div|feat>/<name>/STATUS.md` written this session; every missing item is
   listed (exit 2). Then the night predicate runs for an identified session (R-NIGHT-4). Under
-  `stop_hook_active` neither runs.
+  `stop_hook_active` neither runs, so also not in a turn that the wake file started (§8.8).
 - **`orche report done`.** From a ledger-gated member it needs a row for HEAD >= type-check-only
   (exit 3). The pointer's `head_sha` is that HEAD. In a team project (R-TEAM-2) it publishes
   nothing: the done is filed with `pr: none` and `ready: say "push <unit>" (<branch>)`.

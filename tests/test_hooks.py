@@ -1,6 +1,7 @@
 """Hooks driven as subprocesses: fixture stdin, temp ORCHE_HOME + temp repo, fake Orca (ORCHE_FAKE_ORCA=1)."""
 import datetime as dt
 import fcntl
+import itertools
 import json
 import os
 import re
@@ -1083,6 +1084,38 @@ class OwnerVoiceHookTest(HookCase):
         self.assertNotIn("secretword", events)
         self.stop("OWNER: approve", session="div-acme-build", cwd=str(self.root / "acme-build"))
         self.assertEqual(self.events().count("main reply"), 3)              # Main's replies only
+
+    def test_a_turn_orche_started_goes_back_once_when_main_stops_before_its_report(self):
+        """Seen live: woken by a report and shown what the owner had not seen, Main wrote that it was writing the next
+        brief and stopped. No brief went out, nobody was there to say go on, and the newest line in the window told
+        nothing."""
+        turn = self.home / "sessions" / "main-acme.turn.json"
+        turn.parent.mkdir(parents=True, exist_ok=True)
+        shown, bare = {"unseen": {"n": 3, "prs": []}}, "RUNNING: build runs the search tests"
+        cases = (({}, "I am writing the brief for the next step.", {}, True), ({}, "", {}, True), ({}, bare, {}, False),
+                 (shown, bare, {}, True), (shown, f"The coupon field is in.\nNothing failed.\n{bare}", {}, False),
+                 (shown, "The coupon field is in.\nNothing failed.", {}, True), ({"owner": True}, "Yes.", {}, False),
+                 ({**shown, "staff_only": True, "errands": {"e1": 1}}, "The note is written.", {}, False),
+                 ({}, "I am writing the brief.", {"ORCHE_RUNNER": "1"}, False),
+                 ({}, "Tests pass.", {"ORCHE_SESSION": "div-acme-build"}, False))
+        # `stop_hook_active` is true from the first Stop on in a turn that the wake file started
+        for (rec, text, env, back), active in itertools.product(cases, (False, True)):
+            with self.subTest(rec=rec, text=text, env=env, active=active):
+                turn.write_text(json.dumps({"owner": False, "lineages": [], "at": None, "started": None, **rec}))
+                before = self.events()
+                payload = self.payload("stop.json", last_assistant_message=text, stop_hook_active=active)
+                res = self.run_hook("dispatch_relay.py", payload, **{"ORCHE_SESSION": "main-acme", **env})
+                said = self.events()[len(before):]
+                if not back:
+                    self.assertEqual((res.returncode, res.stderr, "main sent back" in said), (0, "", False))
+                    continue
+                self.assertEqual((res.returncode, "main reply" in said), (2, False))
+                self.assertIn("[orche] This turn is not over", res.stderr)
+                self.assertIn("main sent back project=acme tag=", said)
+                again = {**payload, "stop_hook_active": True}
+                res = self.run_hook("dispatch_relay.py", again, ORCHE_SESSION="main-acme")
+                self.assertEqual((res.returncode, res.stderr), (0, ""))
+                self.assertIn("main reply project=acme by=orche", self.events()[len(before):])
 
 
 class ReportInjectTest(HookCase):

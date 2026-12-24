@@ -504,8 +504,9 @@ def handle_stop(payload: dict, started=None):
     """(exit_code, stderr_message) for the Stop hook. It relays nothing: briefs go out through
     `orche dispatch`, and a fenced block left in the reply is plain text. A Main session's turn that
     may stop (also under stop_hook_active) hands its closing line to flow.owner (the owner's voice); when
-    Orche started the turn and it took errand items, the final message also goes to Staff (_forward). A
-    headless run's Stop (ORCHE_RUNNER) skips everything errands added: no forward, no Staff unread mark."""
+    Orche started the turn and it took errand items, the final message also goes to Staff (_forward). A turn
+    Orche started that ends before what Main owes the owner goes back once (_unfinished). A headless run's Stop
+    (ORCHE_RUNNER) skips that and everything errands added: no forward, no Staff unread mark."""
     deadline = orca.hook_deadline(started)
     inbox.note_timers(payload)
     cwd = payload.get("cwd") or os.getcwd()
@@ -520,6 +521,8 @@ def handle_stop(payload: dict, started=None):
                                   stop_hook_active=bool(payload.get("stop_hook_active")))
     turn = _turn(me) if code == 0 else None     # read once: forward, closing and the unread mark share it
     for_staff, runner = False, bool(os.environ.get("ORCHE_RUNNER"))
+    if code == 0 and not runner and _unfinished(who, turn, text):
+        return 2, UNFINISHED
     if code == 0 and who.member is not None and who.member.kind == "main":
         for_staff = not runner and _forward(r.reg, me, text, turn)
         _closing(who.member.project, text, me, turn=turn, errand=for_staff)
@@ -569,6 +572,36 @@ def _orche_turn(who, turn=_UNREAD, staff_too=True) -> bool:
     return isinstance(turn, dict) and turn.get("owner") is False
 
 
+UNFINISHED = ("[orche] This turn is not over: your reply is not yet what the owner reads next. If it says you are "
+              "about to do something, do that now (a brief goes out only through `orche dispatch`). Then reply again "
+              "as Orche's last line asked, from the beginning and not as an addition, and end with exactly one "
+              "closing line: RUNNING:, OWNER: or DONE:.")
+
+
+def _unfinished(who, turn, text) -> bool:
+    """Main's turn ends before what it owes the owner. Orche started it, so nobody may be there to say go on, and its
+    final message has no closing line (R-FLOW-6: Main named its next step and stopped), or nothing else although the
+    turn was shown what the owner has not seen (R-VIS-7). A turn whose reply goes to Staff alone owes nothing here.
+    True once a turn: its record then says `back`. The hook's `stop_hook_active` cannot tell, because it is true from
+    the first Stop on in a turn that the wake file started (measured with Claude Code 2.1.357)."""
+    if not _orche_turn(who, turn, staff_too=False) or turn.get("staff_only") or turn.get("back"):
+        return False
+    tag, lines = _shape(text)
+    owed = (turn.get("unseen") or {}).get("n")
+    if tag != "none" and not (owed and lines <= 1):
+        return False
+    util.write_json(lineage.turn_path(who.session), {**turn, "back": True})   # first: a failure lets the turn end
+    log.log("events", f"main sent back project={who.member.project} tag={tag} lines={lines}"
+                      + (f" unseen={owed}" if owed else ""))
+    return True
+
+
+def _shape(text) -> tuple:
+    """(the closing line's tag, or "none"; the non-blank lines) of Main's final message."""
+    hit = owner.parse(text or "")
+    return hit[0] if hit else "none", sum(1 for ln in str(text or "").splitlines() if ln.strip())
+
+
 def _closing(project, text, session, turn=_UNREAD, errand=False) -> None:
     """flow.owner.closing for Main's final message, with the turn's start (the prompt hook's turn record,
     lineage.read_turn; `turn` when the caller read it): a tag covers the reports that turn read; never fails
@@ -582,9 +615,7 @@ def _closing(project, text, session, turn=_UNREAD, errand=False) -> None:
         if turn is _UNREAD:
             turn = _turn(session)
         by = "unknown" if not isinstance(turn, dict) or "owner" not in turn else "owner" if turn["owner"] else "orche"
-        hit, now = owner.parse(text or ""), units.now()
-        tag = hit[0] if hit else "none"
-        lines = sum(1 for ln in str(text or "").splitlines() if ln.strip())
+        (tag, lines), now = _shape(text), units.now()
         owed = turn.get("unseen") if isinstance(turn, dict) and isinstance(turn.get("unseen"), dict) else {}
         left = [n for n in owed.get("prs") or [] if not re.search(rf"#{n}\b", str(text or ""))]
         log.log("events", f"main reply project={project} by={by} tag={tag} lines={lines}"
