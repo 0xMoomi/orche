@@ -6,13 +6,14 @@ donegate.may_stop.
 """
 import hashlib
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import (brief, config, deliver, donegate, inbox, log, mask, orca, registry, roster, runs, staff,
                transcript, units, util, vendors)
-from .flow import guard, lineage, owner
+from .flow import guard, lineage, owner, unseen
 
 # ---- targets -------------------------------------------------------------
 
@@ -480,6 +481,8 @@ def handle_stop_failure(payload: dict) -> None:
     Claude Code ignores the output; only the side effect matters."""
     who = roster.Roster(registry.load()).identify(payload.get("cwd") or os.getcwd(),
                                                   transcript=payload.get("transcript_path"))
+    if who.member is not None and who.member.kind == "main":
+        unseen.replied(who.member.project, _turn(who.session), 0)     # the newest thing there tells nothing
     if who.session:
         inbox.rearm(who.session, unread=_orche_turn(who, staff_too=not os.environ.get("ORCHE_RUNNER")))
 
@@ -505,6 +508,7 @@ def handle_stop(payload: dict, started=None):
     Orche started the turn and it took errand items, the final message also goes to Staff (_forward). A
     headless run's Stop (ORCHE_RUNNER) skips everything errands added: no forward, no Staff unread mark."""
     deadline = orca.hook_deadline(started)
+    inbox.note_timers(payload)
     cwd = payload.get("cwd") or os.getcwd()
     tpath = payload.get("transcript_path")
     _msg_id, text = final_text(payload)
@@ -570,18 +574,25 @@ def _closing(project, text, session, turn=_UNREAD, errand=False) -> None:
     """flow.owner.closing for Main's final message, with the turn's start (the prompt hook's turn record,
     lineage.read_turn; `turn` when the caller read it): a tag covers the reports that turn read; never fails
     the hook (the type only: no text). First the `main reply` event: who started the turn (owner, orche,
-    unknown without a record), the closing line's tag (none) and the reply's non-blank lines; never its text.
+    unknown without a record), the closing line's tag (none) and the reply's non-blank lines; never its text;
+    ` unseen=<n> left_out=<m>` when the turn was shown n things the owner had not seen, m of whose pull requests
+    the reply does not name. The reply is then the window's newest (unseen.replied).
     `errand`: the reply went to Staff (a `staff_only` turn): the event says ` errand=1` and nothing waits on
     the owner here, so owner.closing is skipped."""
     try:
         if turn is _UNREAD:
             turn = _turn(session)
         by = "unknown" if not isinstance(turn, dict) or "owner" not in turn else "owner" if turn["owner"] else "orche"
-        hit = owner.parse(text or "")
+        hit, now = owner.parse(text or ""), units.now()
+        tag = hit[0] if hit else "none"
         lines = sum(1 for ln in str(text or "").splitlines() if ln.strip())
-        log.log("events", f"main reply project={project} by={by} tag={hit[0] if hit else 'none'} lines={lines}"
+        owed = turn.get("unseen") if isinstance(turn, dict) and isinstance(turn.get("unseen"), dict) else {}
+        left = [n for n in owed.get("prs") or [] if not re.search(rf"#{n}\b", str(text or ""))]
+        log.log("events", f"main reply project={project} by={by} tag={tag} lines={lines}"
+                          + (f" unseen={owed['n']} left_out={len(left)}" if owed.get("n") else "")
                           + (" errand=1" if errand else ""))
+        unseen.replied(project, turn, lines, tag, len(left), staff=errand, now=now)     # never raises
         if not errand:
-            owner.closing(project, text, units.now(), turn_at=units.parse_iso((turn or {}).get("at")))
+            owner.closing(project, text, now, turn_at=units.parse_iso((turn or {}).get("at")))
     except Exception as exc:  # noqa: BLE001 - fail-open
         log.log("hooks", f"dispatch: closing line for {project}: {type(exc).__name__}")

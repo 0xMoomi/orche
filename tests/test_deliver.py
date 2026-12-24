@@ -19,6 +19,7 @@ from unittest import mock
 import support
 import contextlib
 from orche import brief, deliver, hr, inbox, notify, orca, procs, registry, roster, runs, util
+from orche.flow import unseen
 from test_hooks import HookCase
 from test_registry import load_cli
 
@@ -1055,6 +1056,22 @@ class UnreadTest(NudgeCase):
         self.assertEqual(deliver.nudge("div-acme-build", unread=True), (1, "not-main"))
         self.assertEqual(self.orca_calls(), [])
         self.assertIn("unread session=div-acme-build state=not-main", self.events())
+        self.assertFalse(self.marked().exists())
+
+    def marked(self):
+        return self.home / "flow" / "acme" / unseen.MARKED
+
+    def test_the_mark_is_remembered_and_read_clears_the_dot_alone(self):
+        """R-VIS-7: only a dot Orche set can be missed later; `--read` (the owner wrote in Main) wakes nothing."""
+        self.report()
+        self.assertEqual(deliver.nudge("main-acme", read=True), (0, "cleared"))
+        self.assertEqual(self.orca_calls(), [[*self.set_argv()[:-2], "--read", "--json"]])
+        self.assertIn("unread session=main-acme state=cleared", self.events())
+        self.assertFalse(self.marked().exists())
+        self.assertNotIn("nudge session=", self.events())
+        self.assertEqual(deliver.nudge("div-acme-build", read=True), (1, "not-main"))
+        self.assertEqual(deliver.mark_unread("main-acme"), "marked")
+        self.assertTrue(self.marked().exists())
 
     def test_a_failed_mark_never_holds_up_the_wake(self):
         self.report()
@@ -1068,6 +1085,7 @@ class UnreadTest(NudgeCase):
             self.assertEqual(deliver.nudge("main-acme", unread=True), (1, "mark-failed"))
         self.assertIn("deliver: mark main-acme unread: OrcaError", (self.home / "logs" / "hooks.log").read_text())
         self.assertEqual(self.events().count("unread session=main-acme state=mark-failed"), 2)
+        self.assertFalse(self.marked().exists())
 
 
 class HoldTest(NudgeCase):
@@ -1275,6 +1293,7 @@ class CliTest(NudgeCase):
     def test_orche_nudge_unread_prints_the_mark(self):
         self.assertEqual(self.orche("nudge", "--unread", "--", "main-acme")[:2], (0, "marked\n"))
         self.assertEqual(self.orche("nudge", "--unread", "div-acme-build")[:2], (1, "not-main\n"))
+        self.assertEqual(self.orche("nudge", "--read", "--", "main-acme")[:2], (0, "cleared\n"))
 
     def test_a_bad_session_name_exits_2(self):
         code, out, err = self.orche("nudge", "../x")

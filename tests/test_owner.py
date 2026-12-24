@@ -92,7 +92,7 @@ class FitTest(support.TempHomeCase):
 
     def test_bodies_fill_the_room_in_rank_order(self):
         items = [self.item("u-done", "done"), self.item("u-failed", "failed"), self.item("L-1", "done", "LINEAGE.md")]
-        skeleton = len(inbox.render(items))
+        skeleton = len(inbox.render(items, unshown=range(3)))
         for room, shown in ((skeleton + 1000, ["L-1"]), (skeleton + 2000, ["L-1", "u-failed"]),
                             (skeleton + 3000, ["L-1", "u-failed", "u-done"]), (skeleton, [])):
             with self.subTest(room=room):
@@ -100,6 +100,9 @@ class FitTest(support.TempHomeCase):
                 self.assertLessEqual(len(text), room)
                 self.assertEqual(len(kept), 3)
                 self.assertEqual([u for u in ("L-1", "u-failed", "u-done") if f"{u} body" in text], shown)
+                self.assertEqual(text.count(inbox.NOT_SHOWN + "\n") + text.endswith(inbox.NOT_SHOWN), 3 - len(shown))
+        (self.home / "u-done" / "REPORT.md").unlink()       # nothing to read: only the summary and the path
+        self.assertNotIn(inbox.NOT_SHOWN, inbox.fit(items[:1], room=9000)[0])
 
     def test_over_the_room_plain_pointers_wait_urgent_and_owner_steps_stay(self):
         items = [self.item("u-owner", "blocked", owner="approve"), self.item("u-urgent", "info", urgent=True)]
@@ -185,6 +188,22 @@ class ClosingLineTest(OwnerCase):
         for name in ("events", "hooks"):
             self.assertNotIn("決済", self.log(name))
             self.assertNotIn("STRIPE", self.log(name))
+
+    def test_a_question_keeps_the_open_one_it_replaces(self):
+        """Both wait until the owner writes, Main says DONE or the new text holds the old one; the newest 3 stay."""
+        owner.closing("acme", "OWNER: pick a plan", now=T0)
+        owner.closing("acme", "OWNER: pick a color", now=at(10))
+        self.assertEqual((self.ask()["text"], self.ask()["also"]), ("pick a color", ["pick a plan"]))
+        owner.closing("acme", "OWNER: pick a color; pick a font", now=at(20))
+        self.assertEqual((self.ask()["text"], self.ask()["also"]), ("pick a color; pick a font", ["pick a plan"]))
+        for i in range(3):
+            owner.closing("acme", f"OWNER: number {i}", now=at(30 + i))
+        self.assertEqual(self.ask()["also"], ["pick a color; pick a font", "number 0", "number 1"])
+        self.owner_seen(-60)
+        self.assertEqual(owner.answer("acme", at(60)), "prompt")
+        owner.closing("acme", "OWNER: pick a name", now=at(70))
+        self.assertNotIn("also", self.ask())
+        self.assertEqual(len(owner.one_line("x" * 900, owner.ASK_MAX)), 400)    # two decisions fit in one line
 
     def test_done_closes_the_ask_and_does_not_notify(self):
         owner.closing("acme", "OWNER: pick a plan", now=T0)

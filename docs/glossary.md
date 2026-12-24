@@ -420,7 +420,9 @@ _Avoid_: setup note (that is the five-line pointer to Main), onboarding summary.
 
 **Always-pause**: Actions that always need user approval
 
-**Final report**: Main's one complete report per request, written once at the lineage close it does not continue, from LINEAGE.md: the result first, one sentence per brief Main sent (what changed, where, checked or not), what failed or is unverified, then decisions (recommendation + default); plain words in the owner's language, no unit ids or glyphs; it ends `DONE:` or the open `OWNER:` line. Every other wake gets the status line (`RUNNING:` alone) or one decision (`OWNER:`)
+**Final report**: Main's one complete report per request, written once at the lineage close it does not continue, from LINEAGE.md: the result first, one sentence per brief Main sent (what changed, where, checked or not), what failed or is unverified, then decisions (recommendation + default); plain words in the owner's language, no unit ids or glyphs; it ends `DONE:` or the open `OWNER:` line. A wake with more than its own reports unseen gets the whole report instead; every other wake the status line (`RUNNING:` alone) or one decision (`OWNER:`)
+
+**Whole report**: Main's reply when Orche's block lists what the owner has not seen (`## The owner has not seen this yet`, `lib/orche/flow/unseen.py`): it covers every line of that list, also what Main already reported, because the owner reads only the newest reply. Seen: the owner typed in Main, or opened its workspace in Orca, after a reply that told it
 
 **Stage**: `building` or `public`; gates the Ops division
 

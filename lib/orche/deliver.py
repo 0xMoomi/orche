@@ -616,19 +616,22 @@ def _reopener(session):
     return fix
 
 
-def mark_unread(session) -> str:
+def mark_unread(session, read=False) -> str:
     """Mark Main's Orca workspace unread in the sidebar (`orca worktree set --worktree id:<repo_id>::<path>
     --unread`, the workspace hr.project_pane opens Main in), or a project's Staff workspace (the worktree
     named staff.WORKTREE that `orca worktree list` shows; none listed: `mark-failed`): `marked`, `not-main`
-    (only Main and Staff are marked) or `mark-failed`. Never raises; one events line `unread session=<s>
-    state=<state>`."""
+    (only Main and Staff are marked) or `mark-failed`. Main's mark is remembered (unseen.mark): later, a dot that
+    is gone means the owner looked. `read` clears Main's dot instead and forgets the mark (`--read`, `cleared`): the
+    owner wrote there, and Orca leaves a dot Orche set on the workspace they are already in. Never raises; one
+    events line `unread session=<s> state=<state>`."""
     from . import registry
+    from .flow import unseen
     from .hr import onboarding
     state = "mark-failed"
     try:
         reg = registry.load()
         m = roster.Roster(reg).member(session)
-        key = staff.project_of(reg, session) if m is None else None
+        key = staff.project_of(reg, session) if m is None and not read else None
         if key is not None:
             found = onboarding.listed_worktree(orca.worktree("list", timeout=CALL_S),
                                                reg["projects"][key]["repo_id"], staff.WORKTREE)
@@ -639,19 +642,25 @@ def mark_unread(session) -> str:
             state = "not-main"
         else:
             proj = reg["projects"][m.project]
-            orca.worktree("set", "--worktree", f"id:{proj['repo_id']}::{proj['path']}", "--unread", timeout=CALL_S)
-            state = "marked"
+            orca.worktree("set", "--worktree", f"id:{proj['repo_id']}::{proj['path']}",
+                          "--read" if read else "--unread", timeout=CALL_S)
+            state = "cleared" if read else "marked"
+            (unseen.unmark if read else unseen.mark)(m.project)
     except Exception as exc:  # noqa: BLE001 - the mark is best-effort; the turn's reply is on screen
-        log.log("hooks", f"deliver: mark {session} unread: {type(exc).__name__}: {exc}")
+        log.log("hooks", f"deliver: mark {session} {'read' if read else 'unread'}: {type(exc).__name__}: {exc}")
     log.log("events", f"unread session={session} state={state}")
     return state
 
 
-def nudge(session, unread=False) -> tuple:
-    """`orche nudge [--unread] <session>`: (exit code, state). Raises ValueError for an unsafe
+def nudge(session, unread=False, read=False) -> tuple:
+    """`orche nudge [--unread | --read] <session>`: (exit code, state). Raises ValueError for an unsafe
     session name (before anything is touched); every other failure is a state. `unread`: mark_unread
-    first; with no waking pointer pending that is all, and its state is the run's."""
+    first; with no waking pointer pending that is all, and its state is the run's. `read`: only clear Main's
+    dot; nothing is woken."""
     inbox.box(session)
+    if read:
+        state = mark_unread(session, read=True)
+        return (0 if state == "cleared" else 1), state
     if unread:
         state = mark_unread(session)
         if not _waking(session):

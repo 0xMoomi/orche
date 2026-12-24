@@ -296,14 +296,23 @@ class Brief:
         return tier if tier in TIERS else "standard"
 
 
+def _body(text) -> str:
+    """What follows the last `## Brief` line of BRIEF.md `text`; "" without one. Searched from the end: a scan of
+    every line for the mark costs more than the rest of the read, and a hook reads every brief of a project."""
+    at = len(text)
+    while (at := text.rfind("## Brief", 0, at)) >= 0:
+        m = _MARK.match(text, at)
+        if m:
+            return text[m.end():]
+    return ""
+
+
 def _read(unit, project, root, text) -> Brief:
     """The Brief for BRIEF.md `text` (None: missing or unreadable -> rev 0)."""
     if text is None:
         return Brief(unit, project, Path(root), 0, {}, "")
     m = _REV.search(text)
-    marks = list(_MARK.finditer(text))
-    fields = _codec(text[marks[-1].end():].splitlines())[1] if marks else {}
-    return Brief(unit, project, Path(root), int(m.group(1)) if m else 1, fields, text)
+    return Brief(unit, project, Path(root), int(m.group(1)) if m else 1, _codec(_body(text).splitlines())[1], text)
 
 
 def _text(path):
@@ -311,6 +320,12 @@ def _text(path):
         return Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def load(folder, project, root) -> Brief | None:
+    """The Brief of the unit folder `folder` under `root`, the root of `project` (find() without its lookups, for
+    a caller that walks them all); None for a bad id."""
+    return None if unit_id_error(folder.name) else _read(folder.name, project, root, _text(folder / "BRIEF.md"))
 
 
 def find(reg, unit, *, project=None) -> Brief | None:
@@ -346,10 +361,8 @@ def newest(reg, project, session) -> Brief | None:
             return None
         best, best_key = None, None
         for folder in (root / UNITS).iterdir():
-            if unit_id_error(folder.name) or not folder.is_dir():
-                continue
-            b = _read(folder.name, project, root, _text(folder / "BRIEF.md"))
-            if b.rev == 0 or b.to != session:
+            b = load(folder, project, root) if folder.is_dir() else None
+            if b is None or b.rev == 0 or b.to != session:
                 continue
             try:
                 key = (b.path.stat().st_mtime_ns, _order(b.unit))

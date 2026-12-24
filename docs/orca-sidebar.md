@@ -72,7 +72,10 @@ division that was already resting gets the note at its next sleep.
 A new feature agent's card gets Orca's **unread dot**. So does Main's workspace whenever a turn Orche
 started there ends (a wake or a delivered report), and it stays until you open it: Orca marks a turn
 only when nobody viewed the pane, and clears the mark when the workspace is on screen in a focused Orca.
-A turn you typed is left to Orca. `orche depts` prints the same table in the terminal.
+Typing in Main clears it too. A turn you typed is left to Orca. Orche reads the same dot to know what you have
+seen: until you open the workspace or type there, each new reply of Main's repeats what came before it, so the
+newest one is all you need to read. An Orca server without a window of its own never clears the dot, so there only
+typing counts. `orche depts` prints the same table in the terminal.
 
 ## Status line
 

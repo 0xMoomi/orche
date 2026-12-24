@@ -6,7 +6,8 @@
 state: nudged, already-nudged, nothing-pending (exit 0); no-pane, busy, dialog, no-agent,
 user-typing, refused, nudge-failed, locked (exit 1). An unsafe session name exits 2. `--unread` (the
 Stop hook, when a Main turn Orche started ends) first marks Main's Orca workspace unread; with no
-report waiting it prints that state only: marked (exit 0), not-main, mark-failed (exit 1).
+report waiting it prints that state only: marked (exit 0), not-main, mark-failed (exit 1). `--read` (the
+prompt hook, when the owner writes in Main) only clears that mark: cleared (exit 0).
 
 `orche deliver` delivers a dispatched unit. The Stop hook starts it detached for every pane unit;
 run it by hand after a failed delivery (the urgent pointer and `orche status` name it). Prints the
@@ -28,7 +29,9 @@ def register(subparsers):
     p = subparsers.add_parser("nudge", help="type the inbox wake line into <session>'s pane when it has unread "
                                             "reports and is idle; Orche starts this by itself")
     p.add_argument("session", help="the recipient session, e.g. main-<proj>")
-    p.add_argument("--unread", action="store_true", help="first mark Main's Orca workspace unread")
+    dot = p.add_mutually_exclusive_group()
+    dot.add_argument("--unread", action="store_true", help="first mark Main's Orca workspace unread")
+    dot.add_argument("--read", action="store_true", help="only clear that mark; wake nothing")
     p.set_defaults(func=cmd_nudge)
     p = subparsers.add_parser("deliver", help="deliver a dispatched unit: start its run, or type its inbox line "
                                               "into the target pane; Orche starts this by itself")
@@ -47,7 +50,7 @@ def cmd_nudge(args):
     if args.dry_run:
         cli.dry(f"would nudge {args.session}")
         return cli.EXIT_OK
-    code, state = deliver.nudge(args.session, unread=args.unread)
+    code, state = deliver.nudge(args.session, unread=args.unread, read=args.read)
     print(state)
     return code
 

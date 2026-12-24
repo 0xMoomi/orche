@@ -1231,14 +1231,37 @@ class ReportInjectTest(HookCase):
                          "it or its request, write the final report: it stands alone and covers every unit in its "
                          "LINEAGE.md, not only the reports above: the result first, one sentence per brief you sent, "
                          "what failed or is unverified, decisions (recommendation + default). Otherwise dispatch the "
-                         "next step and reply with the closing line alone, or, for something new only the owner can "
-                         "decide or do, one short question with your recommendation and default. Never only "
-                         "acknowledge, and never repeat an open ask. Dispatch blocks go before your "
-                         "closing line, and the reply ends with exactly one closing line: RUNNING: <what runs now> "
-                         "when nothing is needed from the owner, OWNER: <the decision or step, with its default> "
-                         "when something is, DONE: <the result> when the work is done.")
+                         "next step, and your whole reply is the closing line: one line, nothing before it. The one "
+                         "exception is something new only the owner can decide or do: one short question with your "
+                         "recommendation and default. Never only acknowledge, and never repeat an open ask. Dispatch "
+                         "blocks go before your closing line, and the reply ends with exactly one closing line: "
+                         "RUNNING: <what runs now> when nothing is needed from the owner, OWNER: <the decision or "
+                         "step, with its default> when something is, DONE: <the result> when the work is done.")
         self.assertNotIn("\n", inbox.REPORT_LINE)
         self.assertFalse(set("\u2013\u2014") & set(inbox.REPORT_LINE))
+
+    def test_whole_line_text_is_pinned(self):
+        """R-VIS-7: with a list of what the owner has not seen, one whole report of it, never an update; the shape
+        is the rulebook's; tests/test_unseen.py covers when it comes."""
+        self.assertEqual(inbox.WHOLE_LINE,
+                         "[orche] Act now on what started this turn (the inbox above, a finished task or a prompt you "
+                         "scheduled) and dispatch the next step it needs; Read a file only where its block says not "
+                         "shown. Then write the whole report, not an update, even when nothing changed: the owner "
+                         "opens this window, reads your newest reply and nothing above it, and has seen no line of "
+                         "the list above. Cover every line of that list, also what you already reported, and never "
+                         "point to an earlier message. In this order: the result in one or two sentences; what still "
+                         "holds of an answer or report that may be unread, again in one or two sentences; one plain "
+                         "sentence for each finished request, with its PR number, newest first; what failed or is "
+                         "unverified and what happens to it; what still runs; each open decision with your "
+                         "recommendation and default. " + inbox.CLOSING + " Every open OWNER: line in the list stays "
+                         "in your closing line, word for word, each decision once; a new one goes after it in the "
+                         "same line.")
+        self.assertEqual(inbox.DAILY_WHOLE,
+                         "The daily brief above (unit daily-brief) belongs in this one report: take in what it says "
+                         "landed and failed, what is held or stalled and how long each open decision has waited, with "
+                         "yesterday's spend in one line.")
+        for text in (inbox.WHOLE_LINE, inbox.DAILY_WHOLE):
+            self.assertFalse(set("\n\u2013\u2014") & set(text))
 
     def test_the_owners_message_comes_first_when_it_drains_reports(self):
         """c103: the owner's own prompt that drains reports gets OWNER_LINE in place of REPORT_LINE (the

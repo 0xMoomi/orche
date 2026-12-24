@@ -56,21 +56,24 @@ BARE_DRAIN = r"\s*(\[drain\]|/drain)\s*"
 
 
 def _owner_seen(payload, who):
-    """The owner typed in Main: restart the project's autonomy window (lib/orche/flow/guard.py) and
-    answer the project's open ask (lib/orche/flow/owner.py: no more re-notifications). Orche's own
-    prompts (the inbox wake, typed or delivered by the wake hook, the report-due reminder) and a bare drain
-    do not count."""
+    """The owner typed in Main: restart the project's autonomy window (lib/orche/flow/guard.py), answer the
+    project's open ask (lib/orche/flow/owner.py: no more re-notifications) and take Main's newest reply as seen
+    (lib/orche/flow/unseen.py; the unread dot Orche set on its workspace goes). A prompt the owner did not write
+    (inbox.owners: Orche's lines, a finished background task, one Main scheduled for itself) and a bare drain do
+    not count."""
     try:
         import re
-        from orche import deliver, inbox
-        from orche.flow import guard, owner
+        from orche import inbox
+        from orche.flow import guard, owner, unseen
         m = who.member
         prompt = str(payload.get("prompt") or "")
-        if (m is None or m.kind != "main" or inbox.orche_prompt(prompt) or deliver.REMIND_RE.match(prompt)
+        if (m is None or m.kind != "main" or not inbox.owners(payload)
                 or re.fullmatch(BARE_DRAIN, prompt, re.IGNORECASE)):
             return
         guard.owner_seen(m.project)
         owner.answer(m.project)
+        if unseen.typed(m.project):
+            inbox.wake(m.session, read=True)
     except Exception as exc:  # noqa: BLE001 - fail-open
         from orche import log
         log.log("hooks", f"report_inject: owner-seen: {type(exc).__name__}: {exc}")

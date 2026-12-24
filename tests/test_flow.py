@@ -1218,12 +1218,12 @@ class BatchTest(FlowCase):
     def test_a_result_cell_is_masked_one_line_and_capped(self):
         from orche.flow import lineage
         token = "sk-ant-api03-" + "A" * 40
-        cell = lineage._result((None, {"summary": f"key {token}\n" + "Fixed the coupon field in checkout. " * 10}))
+        cell = lineage.result_of((None, {"summary": f"key {token}\n" + "Fixed the coupon field in checkout. " * 10}))
         self.assertNotIn("A" * 40, cell)
         self.assertNotIn("\n", cell)
         self.assertEqual(len(cell), lineage.RESULT_MAX)
         self.assertTrue(cell.endswith("…"))
-        self.assertEqual(lineage._result(None), "-")
+        self.assertEqual(lineage.result_of(None), "-")
 
     def test_failed_joins_the_batch_and_counts_in_the_close(self):
         a, b = self.two()

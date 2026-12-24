@@ -276,8 +276,9 @@ class BypassTest(TriageCase):
         self.assertEqual(self.spawned, [])
 
     def test_wake_line_is_not_triaged(self):
-        """Orche's own wake line goes to Main untouched: no sample row, no `triage` events line."""
-        for prompt in (inbox.WAKE_TEXT, "[orche] inbox: acme-a-20261016-1 rev 2"):
+        """Orche's own wake line and Claude Code's task note go to Main untouched: no sample row, no events line."""
+        for prompt in (inbox.WAKE_TEXT, "[orche] inbox: acme-a-20261016-1 rev 2",
+                       "<task-notification>\n<summary>Fixed README.md</summary>\n</task-notification>"):
             out = self.handle(prompt, classifier=stub(DIRECT))
             self.assertEqual((out.block, out.note, self.spawned), (None, "", []), prompt)
         self.assertEqual(self.samples(), [])

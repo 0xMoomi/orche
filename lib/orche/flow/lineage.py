@@ -54,16 +54,19 @@ def read_turn(session):
     return util.read_dict(turn_path(session))
 
 
-def write_turn(session, owner, lineages, at=None, errands=None, staff_only=False):
+def write_turn(session, owner, lineages, at=None, errands=None, staff_only=False, unseen=None):
     """A new turn began for `session`: `owner` (the owner typed it) and the injected pointers' lineages.
     `at` is the time the turn read its inbox (an aware datetime); without one, now. Main's record also
     carries `errands` ({lineage: "close"|"handover"|"item"}, errand.turn_errands) and `staff_only` (an Orche
-    turn that took only errand items: its reply goes to Staff, dispatch.handle_stop)."""
+    turn that took only errand items: its reply goes to Staff, dispatch.handle_stop), and `unseen` when the turn
+    was shown what the owner has not seen ({n, prs}, flow/unseen.py block). A prompt inside the turn adds `read`,
+    when it read the inbox again, and `asked` when the owner wrote it into a turn Orche started."""
     path = turn_path(session)
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = at.isoformat(timespec="seconds") if at is not None else util.now_iso()
     util.write_json(path, {"owner": bool(owner), "lineages": sorted(set(lineages)), "at": stamp,
-                           "started": None, "errands": dict(errands or {}), "staff_only": bool(staff_only)})
+                           "started": None, "errands": dict(errands or {}), "staff_only": bool(staff_only),
+                           **({"unseen": unseen} if unseen else {})})
 
 
 def begin_turn(session, owner):
@@ -253,17 +256,18 @@ def unit_dirs(reg, project):
 
 def groups(reg, project):
     """{lineage: [Brief]} for every brief in `project` (unit order)."""
-    out = {}
+    from .. import units
+    out, root = {}, units.project_root(reg, project)
     for d in unit_dirs(reg, project):
-        b = brief.find(reg, d.name, project=project)
+        b = brief.load(d, project, root)
         if b is not None and b.rev:
             out.setdefault(b.lineage, []).append(b)
     return out
 
 
 class Reads:
-    """One call's reads (settle, repair, lines, stalled): the roster, each project's briefs (groups) and
-    each inbox (pending and drained) read once."""
+    """One call's reads (settle, repair, stalled, the prompt hook's lines and list): the roster, each project's
+    briefs (groups) and each inbox (pending and drained) read once."""
 
     def __init__(self, reg, known=None):
         from .. import roster
@@ -416,7 +420,7 @@ def _ended_by(b, reads):
     return None
 
 
-def _effective(reads, ms):
+def effective(reads, ms):
     """`ms` with `stopped` for a member that has not ended by its report but is gone or was stopped."""
     return [(b, f, "stopped" if s not in STOPS and _ended_by(b, reads) is not None else s) for b, f, s in ms]
 
@@ -445,9 +449,9 @@ def _under(bs, tops):
 
 def descendants(reg, b, reads=None):
     """[(Brief, status)] for every unit under `b` by `parent` in its lineage, in member order, with
-    the effective status (_effective: a gone or STOPped member reads `stopped`)."""
+    the effective status (effective: a gone or STOPped member reads `stopped`)."""
     reads = reads or Reads(reg)
-    ms = _effective(reads, members(reg, b.project, b.lineage, reads))
+    ms = effective(reads, members(reg, b.project, b.lineage, reads))
     bs = [m for m, _f, _s in ms]
     mine = next((m for m in bs if m.unit == b.unit), None)
     under = {m.unit for m in _under(bs, [mine])} - {b.unit} if mine is not None else set()
@@ -486,7 +490,7 @@ def waiting(reads, project, lineage, session=None, ms=None):
     """[(Brief, why)] of the units `session` (None: Main) waits on directly in `lineage` that have not
     settled; [] = its batch is complete. `ms`: the lineage's effective members, when already read."""
     if ms is None:
-        ms = _effective(reads, members(reads.reg, project, lineage, reads))
+        ms = effective(reads, members(reads.reg, project, lineage, reads))
     whys = _whys(reads, ms)
     return [(b, whys[b.unit]) for b in top(reads, [b for b, _f, _s in ms], session) if whys[b.unit] is not None]
 
@@ -520,7 +524,13 @@ def label(found, s):
     return s
 
 
-def _counts(ms):
+def owner_step(found, s):
+    """The step the owner must take, from the newest report `found` of a unit with status `s`; None without one,
+    and for an ended unit (by itself or from above): it waits no more."""
+    return (found[1].get("owner") or None) if found and s not in TERMINAL else None
+
+
+def counts(ms):
     c = dict.fromkeys(LABELS, 0)
     for _b, f, s in ms:
         x = label(f, s)
@@ -531,7 +541,7 @@ def _counts(ms):
 
 def _tally(ms):
     """`d done, f failed, s stopped`, then `u unverified`, `b blocked`, `q question` when not zero."""
-    c = _counts(ms)
+    c = counts(ms)
     return ", ".join([f"{c[s]} {s}" for s in TERMINAL] + [f"{c[s]} {s}" for s in LABELS[len(TERMINAL):] if c[s]])
 
 
@@ -577,7 +587,7 @@ def _by(b, reads):
     return "main" if m.kind == "main" else (m.division or m.name)
 
 
-def _pr(b):
+def pr_of(b):
     """`#N` from the unit's RUN.json, else `-`."""
     from .. import runs
     pr = (runs.last(b.folder) or {}).get("pr")
@@ -585,7 +595,7 @@ def _pr(b):
     return f"#{pr}" if isinstance(pr, int) and not isinstance(pr, bool) else "-"
 
 
-def _result(found):
+def result_of(found):
     """The newest report's summary on one line (a first line `unverified: …` moved to the end, then
     `OWNER: <step>`), masked, `|` as `/`, at most RESULT_MAX characters; `-` without one."""
     p = found[1] if found else None
@@ -612,7 +622,7 @@ def close(reg, project, lineage, ms, reads=None):
     rows = ["| unit | by | status | PR | result |", "|---|---|---|---|---|"]
     by = {b.unit: _by(b, reads) for b, _f, _s in ms}
     for b, found, s in sorted(ms, key=lambda m: by[m[0].unit] != "main"):
-        rows.append(f"| {b.unit} | {by[b.unit]} | {label(found, s)} | {_pr(b)} | {_result(found)} |")
+        rows.append(f"| {b.unit} | {by[b.unit]} | {label(found, s)} | {pr_of(b)} | {result_of(found)} |")
     util.atomic_write(md, f"# Lineage {lineage}\n\nclosed: {util.now_iso()}   units: {len(ms)}, {_tally(ms)}\n"
                           f"reports: {head.root / brief.UNITS}/<unit>/REPORT.md\n\n" + "\n".join(rows) + "\n")
     ptr = None
@@ -656,7 +666,7 @@ def _head_close(reads, project, lineage, session, ms):
 def _due(reads, project, lineage):
     """(effective members, due): two or more members, Main's batch complete, and its close not yet
     recorded for these members."""
-    ms = _effective(reads, members(reads.reg, project, lineage, reads))
+    ms = effective(reads, members(reads.reg, project, lineage, reads))
     if len(ms) < 2 or waiting(reads, project, lineage, None, ms):
         return ms, False
     rec = _recorded(project).get(lineage)
@@ -694,7 +704,7 @@ def settle(sc, ptr):
     main = reads.roster.main(sc.project)
     to = ptr.get("to")
     if to and (main is None or to != main.session) and _holding(to, sc.lineage):
-        ms = _effective(reads, members(sc.reg, sc.project, sc.lineage, reads))
+        ms = effective(reads, members(sc.reg, sc.project, sc.lineage, reads))
         if ms and not waiting(reads, sc.project, sc.lineage, to, ms):
             out.append(_head_close(reads, sc.project, sc.lineage, to, ms))
     ms, due = _due(reads, sc.project, sc.lineage)
@@ -859,7 +869,7 @@ def _holds(reg, project, held, now, dry_run, closed):
 
 def _hold(reads, project, session, lineage, oldest, now, closed, write):
     """What ends `session`'s hold of `lineage` now ("close", "bound" or None); written when `write`."""
-    ms = _effective(reads, members(reads.reg, project, lineage, reads))
+    ms = effective(reads, members(reads.reg, project, lineage, reads))
     if not ms:
         return None
     main = reads.roster.main(project)
@@ -939,7 +949,7 @@ def line(reg, project, lineage, reads=None):
     once Main's batch is complete, else open, naming the first unit it waits on and why. An errand lineage
     handed to Main that holds no unit of Main's yet reads open (_handed)."""
     reads = reads or Reads(reg)
-    ms = _effective(reads, members(reg, project, lineage, reads))
+    ms = effective(reads, members(reg, project, lineage, reads))
     if not ms:
         return None
     name = " ".join(str(lineage).split())
@@ -948,7 +958,7 @@ def line(reg, project, lineage, reads=None):
     if not wait and _handed(reads, project, ms):
         return f"[orche] lineage {name}: open; the owner's request handed over by his Staff waits on your units"
     if not wait:
-        c = _counts(ms)
+        c = counts(ms)
         parts = ", ".join(f"{c[s]} {s}" for s in LABELS if c[s])
         return f"[orche] lineage {name}: closed — {n} ({parts})"
     k = sum(1 for _b, _f, s in ms if s not in STOPS)
@@ -956,10 +966,10 @@ def line(reg, project, lineage, reads=None):
     return f"[orche] lineage {name}: open — {k} of {n} running; waiting on {b.unit} ({why})"
 
 
-def lines(reg, project, ptrs):
+def lines(reg, project, ptrs, reads=None):
     """One line per lineage the pointers `ptrs` name (of_pointer), in first-seen order; every inbox is
     read once. Never raises."""
-    out, seen, reads = [], set(), None
+    out, seen = [], set()
     for p in ptrs:
         lin = of_pointer(p, reg, project)
         if not lin or lin in seen:

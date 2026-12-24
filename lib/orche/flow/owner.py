@@ -18,8 +18,9 @@ unit's `OWNER:` line (the runner: the last one outside fences, job.owner_of; a p
 --owner`) is the pointer field `owner` (step_of, step). A guard refusal the runner parks as a quiet
 pointer records an ask itself (parked).
 
-ask.json {text, at, kind: owner|secret|guard|fallback, source: main|runner|heartbeat[, unit]
-[, closed_at | answered_at]}: text masked, one line, at most ASK_MAX characters (clean); every write under
+ask.json {text, at, kind: owner|secret|guard|fallback, source: main|runner|heartbeat[, unit][, also]
+[, closed_at | answered_at]}: text masked, one line, at most ASK_MAX characters (clean); `also`: the questions
+it replaced while they were open (record), which stay open with it; every write under
 `flow/<p>/.notify.lock`, in sequence with a ring, never nested. Answered (answer): the owner
 prompted Main after the ask (owner-seen; the prompt hook calls answer at once, the heartbeat again),
 or every secret a `secret …` ask names is in — none pending, one filled since FILL_SLACK_S before the
@@ -63,7 +64,7 @@ USAGE_NOTICE = ("{label} usage limit reached (resets {hhmm}). Orche re-runs the 
 OUTAGE_NOTICE = ("{label} API unreachable (retry {hhmm}). Orche re-runs the {n} held units then; "   # K5
                  "nothing to do unless it lasts.")
 VENDOR_LABEL = {"claude": "Claude", "codex": "Codex"}
-ASK_MAX, STEP_MAX, LINE_MAX = 160, 200, 100
+ASK_MAX, ALSO_MAX, STEP_MAX, LINE_MAX = 400, 3, 200, 100
 NOTIFY_GAP_S = 300          # at most one notification per project per this many seconds
 RENOTIFY_S = (1800, 3600, 7200, 14400)  # re-notifications this long after the ask; then none
 FALLBACK_S = 600            # a report waiting on the owner this long with Main silent: the fallback
@@ -186,14 +187,17 @@ def open_ask(project):
 
 
 def record(project, text, *, kind, source, unit=None, now=None) -> dict:
-    """Write the project's ask (replacing any) under the notify lock — also when the lock stays busy:
-    an ask is never lost — and its events line; returns it."""
+    """Write the project's ask under the notify lock — also when the lock stays busy: an ask is never lost —
+    and its events line; returns it. An open one it replaces stays in `also` (the newest ALSO_MAX), unless the
+    new text holds it."""
     now = now or units.now()
     data = {"text": one_line(text, ASK_MAX), "at": _iso(now), "kind": kind, "source": source}
     if unit:
         data["unit"] = unit
     with _locked(_path(project, NOTIFY_LOCK)):
-        util.write_json(_path(project, ASK), data)
+        old = open_ask(project) or {}
+        also = [t for t in [*(old.get("also") or []), old.get("text")] if t and t not in data["text"]][-ALSO_MAX:]
+        util.write_json(_path(project, ASK), {**data, **({"also": also} if also else {})})
     log.log("events", f"owner ask project={project} kind={kind} source={source}" + (f" unit={unit}" if unit else ""))
     _status_line(project)
     return data
@@ -253,7 +257,8 @@ def answered_by(project, a):
 
 def answer(project, now=None):
     """Mark the open ask answered (answered_by) under the notify lock; how, or None (also when the lock
-    stays busy: the next caller sees it again)."""
+    stays busy: the next caller sees it again). A filled secret answers its own ask only: the newest one it had
+    replaced (`also`) is open again."""
     if open_ask(project) is None:
         return None
     now = now or units.now()
@@ -262,8 +267,12 @@ def answer(project, now=None):
         how = answered_by(project, a) if a is not None else None
         if how is None:
             return None
-        a["answered_at"] = _iso(now)
-        util.write_json(_path(project, ASK), a)
+        new = {**a, "answered_at": _iso(now)}
+        if how == "secret" and a.get("also"):
+            text, rest = a["also"][-1], a["also"][:-1]
+            new = {"text": text, "at": a["at"], "kind": kind_of(text), "source": "main"}
+            new |= {"also": rest} if rest else {}
+        util.write_json(_path(project, ASK), new)
     after = int((now - units.parse_iso(a["at"])).total_seconds() // 60)
     log.log("events", f"owner answered project={project} by={how} after={after}m")
     _status_line(project)

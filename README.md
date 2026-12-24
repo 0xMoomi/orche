@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.26.0** (2026-12-24): Main's newest reply tells everything you have not seen yet. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.0)
 - **0.25.1** (2026-12-22): Sonnet 5.6 is Orche's Sonnet: research, GTM, the project scan and the Liaison. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.25.1)
 - **0.25.0** (2026-12-22): Opus 5.6 is Orche's Opus: Main, Staff, reviews and the recommended divisions. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.25.0)
-- **0.24.2** (2026-12-22): A branched or renamed Main window stays Main, so a second Main no longer opens. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.24.2)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).
@@ -24,10 +24,11 @@ Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGE
 - **Worktrees.** Every division and worker works in its own git worktree, which Orca shows as a workspace. In Orca's sidebar the divisions fold under Main's row and each worker under its division: fold them away and open them only when you want to look.
 - **Workers** carry out one slice each, headless (`claude -p`, no tab), and open their own pull requests. Build reviews each one, and the merge queue runs `scripts/verify/ci.sh` on the base branch and lands it when green. While a worker runs, `orche status` shows its elapsed time, turn, last tool and cost so far. In team mode (a repository that declares its team plugin) push, pull request and merge wait for your word; in an issue-tracked project (Linear) each worker's name carries the issue key and its PR says `Fixes DES-57`.
 - **One report per request.** While work runs, Main adds one status line per step and asks a decision only once. When the last piece has ended you get one final report that stands on its own: the result, each piece of work with its PR, what failed, what you need to decide. Say "the last report again" to get it again.
+- **Come back and read one message.** Main's newest reply covers everything you have not seen yet: what finished while you were away, what failed, what waits for you, what still runs, and an answer you may have missed. You do not scroll up. Something counts as seen once you type in Main or open its workspace in Orca.
 - **No typing into your panes.** Orche wakes a pane through a file that the pane's own hook watches, so text you left in the input box is never touched, and a busy pane gets new reports at its next tool step.
 - **The CEO Staff**, one per project, opens by default in its own workspace under that project's Main, with `STAFF` at the start of its status line. It knows what you said to that Main and what it answered, and answers everyday questions. Ask it for a small task (a look-up, a draft, a status check): it says the task is handed over, and the result arrives in the Staff window by itself. Work only Main can do (a code change, a division, a merge) goes to Main through Staff, and Main's answer comes back to Staff, so you never carry messages between windows. Staff itself changes nothing in your project; the work only Main can do still runs in Main's window, quietly (no alert, no unread mark).
 - **The heartbeat**, a LaunchAgent pass every 5 minutes that makes no model call itself, reopens closed panes (also a Main that Orca reopened without Orche), re-delivers stuck briefs, notices a worker that has gone silent, rings reminders and keeps the merge queue moving.
-- **The daily brief.** Once a day, after quiet hours, Main opens with what landed, what failed, what has waited for you and for how long, and yesterday's spend. A quiet project gets none.
+- **The daily brief.** Once a day, after quiet hours, Main opens with what landed, what failed, what has waited for you and for how long, and yesterday's spend. If you have more than that to catch up on, it is part of the same one report. A quiet project gets none.
 
 ## Quick start
 
@@ -51,7 +52,7 @@ Re-running it on a Mac that already has Orche keeps that install (its folder and
 - Nothing committed to your repository: the project's Orche files (`.orche/`, `PROJECT_CARD.md`, `AGENTS.md`) stay untracked.
 - A status line in Main's pane, in your language (English or Korean) and in colour: what waits on you and what runs first, then each division's running/assigned workers and today's spend (`⚠ waiting 2 · ▶ running 3 (oldest 22m/30m) · BUILD 3/8 · … · $4.20 today`), with `⚠ stalled 1` when a worker has printed nothing for 10 minutes.
 - Orche's own status line: your branch, the model and its effort, your plan usage (session and weekly, with when each resets), then the project line above. If you already have a status line, Orche keeps it and adds only the project line under it, and Main asks you once at setup which one you want. Orche never edits your status line file.
-- Notifications: Orca shows one when Main ends a reply, and Orche rings Main's tab when a decision still waits after 30 minutes; Orca shows that ring as its own notification when its Terminal Bell notifications are on (Settings > Notifications > Terminal Bell; `orche doctor` says if they are off). Missed one? Main's workspace stays marked unread in Orca's sidebar after every turn Orche started there, until you open it.
+- Notifications: Orca shows one when Main ends a reply, and Orche rings Main's tab when a decision still waits after 30 minutes; Orca shows that ring as its own notification when its Terminal Bell notifications are on (Settings > Notifications > Terminal Bell; `orche doctor` says if they are off). Missed one? Main's workspace stays marked unread in Orca's sidebar after every turn Orche started there, until you open it or type there.
 - Files: the install in `~/orche`, config, registry and logs in `~/.claude/orche`, units and briefs in `<project>/.orche`, the heartbeat in `~/Library/LaunchAgents/com.orche.reconcile.plist`.
 - Spend per day: every division is a Claude Code session on your own plan; `orche status` shows each project's spend today, `orche metrics` the detail.
 

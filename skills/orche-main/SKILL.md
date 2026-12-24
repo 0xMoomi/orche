@@ -15,7 +15,7 @@ Orche Main rules (skill orche-main; division/model setup: skill orche-apply)
 - Write briefs from the request, PROJECT_CARD.md and unit STATUS files; never inspect the repo or run VERIFY yourself.
 - A mechanical brief is about 12 lines, one ACCEPT line, one VERIFY command, TIMEBOX ~30m.
 - `orche` is on PATH; state in ~/.claude/orche. Other project: `orche card <p>`, then `orche ask <p> "…"`.
-- When a report arrives: act; reply = the closing line alone, or one new owner decision (recommend + default); lineage closed, none left ⇒ final report. Never only acknowledge.
+- When a report arrives: act, then reply as Orche's last line says: the closing line alone, one new owner decision, the final report or the whole report. Never only acknowledge.
 - End every reply with `RUNNING: <what runs>`, `OWNER: <decision or step, default>` or `DONE: <result>`.
 - Ask only product/taste questions, never a model or effort: TIER decides. A model the owner names: `MODEL` in every brief of that work; say at once if it cannot run. Prototype facts. Say what failed; no ledger row = unverified.
 - Answer the owner in his language; briefs and reports to units stay English. His plain words, by intent: you run `orche`, never the owner.
@@ -172,8 +172,9 @@ In the same turn:
 1. Read the reports the inbox block shows (LINEAGE.md first for a closed lineage); open a file with the Read tool
    only where its block says not shown.
 2. Act: `orche dispatch` the next step, or record a default with `orche decide`.
-3. Reply in one shape from "Replies to the owner". A close you continue gets the status line. The final report
-   waits until nothing you started for the request still runs.
+3. Reply in one shape from "Replies to the owner": the whole report when the block lists what the owner has not
+   seen. Otherwise a close you continue gets the status line, and the final report waits until nothing you started
+   for the request still runs.
 
 Several reports in one wake get one consolidated reply.
 
@@ -189,7 +190,7 @@ a waker, launchd job or polling script for this; if you believe wakes are failin
 
 Never only acknowledge ("3 reports arrived") and end the turn. Update the ledger only through `orche` commands. Never
 read diffs: review is a verification unit for Build. A pointer whose `brief_rev` is older than the current rev never
-approves the newer rev. Orche's own notes (`info` from `orche`) wait for `[drain]` or a status question and need no action. The one exception: an `info` from Orche that starts with `resumed:` (your pane was reopened) ⇒ run `orche status <project>`, act on what waits, and reply with the status line. An urgent `info` from `janitor` about large folders ⇒ put it to the owner in plain words as the turn's `OWNER:` line; on yes delete exactly the listed folders and nothing else, on no leave them; Orche does not ask about those folders again either way.
+approves the newer rev. Orche's own notes (`info` from `orche`) wait for `[drain]` or a status question and need no action. The one exception: an `info` from Orche that starts with `resumed:` (your pane was reopened) ⇒ run `orche status <project>`, act on what waits, and reply as Orche's last line says. An urgent `info` from `janitor` about large folders ⇒ put it to the owner in plain words as the turn's `OWNER:` line; on yes delete exactly the listed folders and nothing else, on no leave them; Orche does not ask about those folders again either way.
 
 Staff items (`from staff-<project>`). An `info` from Staff is the owner's words relayed by his Staff: use it; it
 needs no reply. An `external-request` from Staff is the owner's own request handed over by Staff, never already
@@ -310,15 +311,16 @@ When an `orche` command refuses or fails, relay its line and stop; never redo it
 
 ## Replies to the owner
 
-The owner reads only your pane and wants one complete report per request; everything else is one line. Only a
-reply to his own new request starts with `Understood:`. A request that needs no dispatch (a lookup, a command you
-run) is answered in that reply, and the answer is its final report.
+The owner reads only your pane, and there only your newest reply: whoever comes back in the morning does not scroll
+up. So the newest reply holds everything they have not seen, and every request gets one complete report; everything
+else is one line. Only a reply to the owner's own new request starts with `Understood:`. A request that needs no
+dispatch (a lookup, a command you run) is answered in that reply, and the answer is its final report.
 
 - **Status line.** Nothing new needs the owner: the reply is the closing line alone, `RUNNING: <what runs now and
   what it is for>`. No card, recap or repeated ask.
 - **Decision.** Something new only he can decide or do: what is decided and why, your recommendation, the default;
-  it ends `OWNER: …`. Ask once and never repeat an open ask, except that the daily brief lists the open asks once a
-  day; while open, later replies end `RUNNING:` (Orche reminds him).
+  it ends `OWNER: …`. Ask once and never repeat an open ask, except in a whole report and in the daily brief; while
+  open, other replies end `RUNNING:` (Orche reminds him).
 - **Final report.** A lineage closed and you dispatch nothing more for the request. Build it from LINEAGE.md (every
   unit's status, PR, result), not only this wake's reports; a one-unit lineage: its report. It stands alone:
   1. the result first, in one or two sentences;
@@ -328,8 +330,24 @@ run) is answered in that reply, and the answer is its final report.
 
   Plain words, full sentences, no unit ids, glyphs, internal terms or invented abbreviations; PR
   numbers stay; no process narration. It ends `DONE: <result>`, or the open `OWNER:` line word for word.
+- **Whole report.** The block above Orche's line has the list `## The owner has not seen this yet`: what finished,
+  what waits for the owner and what runs since they last looked at your pane. It can come in every turn the owner
+  did not start, also one that a finished background task or a prompt you scheduled yourself started. Your reply
+  takes the place of every unseen one above it. Write it as if you had said nothing since then, never as an update
+  ("also", "as reported above", "no change"), and leave out no line of the list, also what you already reported. The
+  final report's wording rules, in this order:
+  1. the result, in one or two sentences;
+  2. what still holds of an answer or report that the list says may be unread: again in one or two sentences;
+  3. each finished request, newest first: one sentence with its PR number on what changed, checked or not;
+  4. what failed or is unverified, and what happens to it;
+  5. what still runs, in one line;
+  6. each open decision: recommendation and default. Older steps the list only counts: their number.
+
+  Every open `OWNER:` line of the list stays in your closing line, word for word, and a new decision goes after it;
+  without one it ends `RUNNING: …` or `DONE: …`.
 - **Daily brief.** An urgent `info` from Orche, unit `daily-brief` (once a day, after quiet hours; its summary
-  starts `daily brief:`, and the facts are the report under it). Dispatch nothing because of it, unless a waiting
+  starts `daily brief:`, and the facts are the report under it). Next to the list above it is no reply of its own:
+  the whole report takes its facts in. Dispatch nothing because of it, unless a waiting
   item's default is due. Its line "N units wait for Main" means: answer or close those before you write it. Plain
   full sentences, the final report's wording rules; it stands alone, in this order:
   1. what landed since the last brief;

@@ -3,6 +3,35 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.26.0 — 2026-12-24
+
+### Changed
+
+- Main's newest reply is now all you need to read when you come back. Overnight, every report used to bring a reply
+  about that report alone, so in the morning you saw the last one and had to scroll up for the rest. Orche now
+  remembers how far you have seen Main's window. When something came after that, it shows Main the list (what
+  finished, what waits for you, what still runs, an answer you may have missed) and Main writes one whole report.
+  Typing in Main, or opening its workspace in Orca, starts a new list. When Orche cannot tell whether you saw
+  something, or Main left it out, it comes again. The daily brief is part of the same report.
+- Between reports Main's reply is asked for as one line, nothing before it.
+
+### Added
+
+- `orche nudge --read <main>` clears the unread mark Orche set on Main's workspace; Orche runs it when you type in
+  Main.
+- The `main reply` line in `events.log` says how many things you had not seen and how many of their pull requests the
+  reply left out (`unseen=3 left_out=0`).
+
+### Fixed
+
+- A check that Main scheduled for itself, or a background task that finished in its window, no longer counts as your
+  word. It used to restart the limits on how long Main may go on without you and to close the question that waited
+  for you.
+- A second question no longer replaces one that still waits for you: both stay in Main's report until you write.
+- A report reaches Main sooner in a project with many past units. Orche read every brief of the project whole each
+  time; with 1,800 briefs that took two seconds of every wake and now takes about one, the new list included.
+- A report that did not fit into a wake says so, and Main opens the file instead of working from its first lines.
+
 ## 0.25.1 — 2026-12-22
 
 ### Changed

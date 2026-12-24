@@ -20,7 +20,7 @@ from pathlib import Path
 from .. import config, orca, paths
 from ..janitor import discover
 
-RESUMED = "resumed: your pane was reopened; act on what orche status shows and reply with the status line"
+RESUMED = "resumed: your pane was reopened; act on what orche status shows and reply as Orche's last line says"
 
 
 def session_env(session) -> str:

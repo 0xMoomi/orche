@@ -1,5 +1,6 @@
 """Inbox pointers: ORCHE_HOME/inbox/<session>/<ISO-ts>-<unit>.json (write, post, list, drain)."""
 import datetime as _dt
+import hashlib
 import json
 import os
 import re
@@ -20,9 +21,22 @@ REPORT_LINE = ("[orche] Act on the inbox above now: the reports are shown above;
                "says not shown. If a lineage line says closed and you dispatch nothing more for it or its request, "
                "write the final report: it stands alone and covers every unit in its LINEAGE.md, not only the "
                "reports above: the result first, one sentence per brief you sent, what failed or is unverified, "
-               "decisions (recommendation + default). Otherwise dispatch the next step and reply with the closing "
-               "line alone, or, for something new only the owner can decide or do, one short question with your "
-               "recommendation and default. Never only acknowledge, and never repeat an open ask. " + CLOSING)
+               "decisions (recommendation + default). Otherwise dispatch the next step, and your whole reply is the "
+               "closing line: one line, nothing before it. The one exception is something new only the owner can "
+               "decide or do: one short question with your recommendation and default. Never only acknowledge, and "
+               "never repeat an open ask. " + CLOSING)
+# In place of REPORT_LINE when the block above it lists what the owner has not seen (flow/unseen.py block): the
+# newest reply is the one the owner reads, so it replaces every unseen one before it.
+WHOLE_LINE = ("[orche] Act now on what started this turn (the inbox above, a finished task or a prompt you scheduled) "
+              "and dispatch the next step it needs; Read a file only where its block says not shown. Then write the "
+              "whole report, not an update, even when nothing changed: the owner opens this window, reads your newest "
+              "reply and nothing above it, and has seen no line of the list above. Cover every line of that list, also "
+              "what you already reported, and never point to an earlier message. In this order: the result in one or "
+              "two sentences; what still holds of an answer or report that may be unread, again in one or two "
+              "sentences; one plain sentence for each finished request, with its PR number, newest first; what failed "
+              "or is unverified and what happens to it; what still runs; each open decision with your recommendation "
+              "and default. " + CLOSING + " Every open OWNER: line in the list stays in your closing line, word for "
+              "word, each decision once; a new one goes after it in the same line.")
 # The owner's own message drained the inbox: its reports are background to that message (_order).
 OWNER_LINE = ("[orche] The owner's message comes first: answer it before the inbox above, which is background to "
               "it. Then mention the reports in one short line and dispatch the next step they need; a lineage "
@@ -44,10 +58,16 @@ DAILY_LINE = ("For the daily brief above (unit daily-brief) write the daily brie
               "its shape and standing alone; it may list the open asks. Your other rules still apply to the rest "
               "of the inbox, and in the owner's own turn his message still comes first and the brief follows it "
               "in full.")
-TASK_NOTE = "<task-notification>"   # Claude Code's own turn for a finished background task, not the owner's
+DAILY_WHOLE = ("The daily brief above (unit daily-brief) belongs in this one report: take in what it says landed and "
+               "failed, what is held or stalled and how long each open decision has waited, with yesterday's spend in "
+               "one line.")   # with WHOLE_LINE
+# How a prompt starts that nobody typed: Orche's own lines, Claude Code's note of a finished background task and a
+# message from another Claude session. (Text the owner pastes comes in its own tag, <pasted_content …>.)
+UNTYPED = ("[orche]", "<task-notification>", "<cross-session-message")
 _SAFE = re.compile(r"^[A-Za-z0-9._-]+$")
 DRAIN_RE = re.compile(r"^\s*(\[drain\]|/drain)", re.IGNORECASE)
 NUDGE_RE = re.compile(r"^\s*\[orche\] inbox:")
+CUT_RE = re.compile(r"… \[\+\d+ chars\]\Z")    # how Claude Code ends a scheduled prompt it lists cut
 # The wake hook's stderr as Claude Code wraps it (lib/orche/watch.py): a prompt that opens with a tag and whose
 # last line inside the closing tag ends with Orche's wake or brief line. Matched on that shape and Orche's own
 # text, never on Claude Code's wrapper wording; text the owner pastes that merely ends with the line is his.
@@ -145,15 +165,16 @@ def nudged(session: str) -> bool:
     return age < NUDGED_TTL.total_seconds()
 
 
-def wake(session: str, unread: bool = False) -> None:
+def wake(session: str, unread: bool = False, read: bool = False) -> None:
     """Start `orche nudge <session>` detached (logs/nudge.log) unless config `inbox.wake` is off or
     the session was nudged within NUDGED_TTL; `unread` starts `orche nudge --unread` (it marks Main's
-    workspace unread first) also within the TTL. Never raises (a failure goes to hooks.log)."""
+    workspace unread first) also within the TTL, and so does `read` `orche nudge --read` (it only clears that
+    mark: the owner wrote in Main). Never raises (a failure goes to hooks.log)."""
+    dot = ["--unread"] if unread else ["--read"] if read else []
     try:
-        if not config.load()["inbox"].get("wake", True) or (nudged(session) and not unread):
+        if not config.load()["inbox"].get("wake", True) or (nudged(session) and not dot):
             return
-        procs.spawn_orche(["nudge", *(["--unread"] if unread else []), "--", session],
-                          paths.orche_home() / "logs" / "nudge.log")
+        procs.spawn_orche(["nudge", *dot, "--", session], paths.orche_home() / "logs" / "nudge.log")
     except Exception as exc:  # noqa: BLE001 - a wake is best-effort; the pointer is on disk
         log.log("hooks", f"inbox: wake {session!r}: {type(exc).__name__}: {exc}")
 
@@ -298,10 +319,14 @@ def _one(value) -> str:
     return " ".join(str(value).split()) or "?"
 
 
-def render(items: list, stalled=(), bodies=None) -> str:
+NOT_SHOWN = " (not shown: read it)"
+
+
+def render(items: list, stalled=(), bodies=None, unshown=()) -> str:
     """`## Inbox (<n>)`, the data header, and one block per pointer (every field single-lined); a
     pointer's `owner` step is its first line under the header (`OWNER STEP:`). `bodies` maps an item's
-    index to its report's fenced body (`body`), shown under its `report:` line in place of `summary:`."""
+    index to its report's fenced body (`body`), shown under its `report:` line in place of `summary:`; the
+    `report:` line of an index in `unshown` says that the body did not fit (NOT_SHOWN)."""
     bodies = bodies or {}
     lines = [f"## Inbox ({len(items)})", DATA_HEADER]
     for i, (_path, p) in enumerate(items):
@@ -320,15 +345,20 @@ def render(items: list, stalled=(), bodies=None) -> str:
         if p.get("summary"):
             lines.append("  summary: " + _one(p["summary"]))
         if p.get("report_path"):
-            lines.append("  report: " + _one(p["report_path"]))
+            lines.append("  report: " + _one(p["report_path"]) + (NOT_SHOWN if i in unshown else ""))
     return "\n".join(lines)
+
+
+def _inlines(path) -> bool:
+    """`path` is an absolute path to one of BODY_FILES: its text may stand in the block."""
+    return bool(path) and Path(str(path)).is_absolute() and Path(str(path)).name in BODY_FILES
 
 
 def body(path) -> str | None:
     """A REPORT.md or LINEAGE.md as data: masked whole (mask.redact), control characters dropped, cut
     at BODY_MAX (LINEAGE.md: LINEAGE_MAX) with `[not shown in full: read <path>]`, in a fence no line inside
     can close; None when the path is not an absolute path to one of those or cannot be read."""
-    if not path or not Path(str(path)).is_absolute() or Path(str(path)).name not in BODY_FILES:
+    if not _inlines(path):
         return None
     try:
         text = Path(str(path)).read_text(encoding="utf-8", errors="replace")
@@ -352,25 +382,28 @@ def _rank(ptr) -> int:
 def fit(items: list, stalled=(), room=BUDGET) -> tuple:
     """(text, shown): render() of `items` within `room` characters. Over it, pointers that are neither
     urgent nor carry an owner step are left pending from the last one up (they come with the next
-    prompt); then report bodies are added by _rank while they fit. Bare `report:` paths stay for the rest."""
+    prompt); then report bodies are added by _rank while they fit. The rest keep their summary and a
+    `report:` path that says the body is not shown."""
     shown = list(items)
-    text = render(shown, stalled)
-    while len(text) > room and len(shown) > 1:
+
+    def bare():
+        return render(shown, stalled, unshown=[i for i, (_x, p) in enumerate(shown) if _inlines(p.get("report_path"))])
+
+    while len(bare()) > room and len(shown) > 1:
         k = next((i for i in reversed(range(len(shown)))
                   if not is_urgent(shown[i][1]) and not shown[i][1].get("owner")), None)
         if k is None:
             break
         shown.pop(k)
-        text = render(shown, stalled)
-    bodies = {}
-    for i in sorted(range(len(shown)), key=lambda j: (_rank(shown[j][1]), j)):
-        b = body(shown[i][1].get("report_path"))
-        if b is None:
-            continue
-        trial = render(shown, stalled, {**bodies, i: b})
-        if len(trial) <= room:
-            bodies[i], text = b, trial
-    return text, shown
+    found, bodies = {}, {}
+    for i, (_x, p) in enumerate(shown):
+        b = body(p.get("report_path"))
+        if b is not None:
+            found[i] = b
+    for i in sorted(found, key=lambda j: (_rank(shown[j][1]), j)):
+        if len(render(shown, stalled, {**bodies, i: found[i]}, found)) <= room:
+            bodies[i] = found[i]
+    return render(shown, stalled, bodies, found), shown
 
 
 def by_lineage(items: list) -> list:
@@ -495,6 +528,49 @@ def orche_prompt(prompt) -> bool:
     return bool(NUDGE_RE.match(prompt) or WOKEN_RE.match(prompt))
 
 
+def owners(payload) -> bool:
+    """The owner wrote this prompt: it starts like none of UNTYPED, is not Orche's own line in Claude Code's wrapper
+    (orche_prompt) and is none this session scheduled for itself (note_timers)."""
+    prompt = str(payload.get("prompt") or "")
+    return not prompt.lstrip().startswith(UNTYPED) and not orche_prompt(prompt) and not _scheduled(payload)
+
+
+def note_timers(payload) -> None:
+    """Remember what this session scheduled for itself (CronCreate, /loop, ScheduleWakeup): Claude Code later hands
+    such a prompt to the prompt hook exactly like one the owner typed, and only a Stop hook's `session_crons` lists
+    it (a long one cut, CUT_RE). Kept as digests in the session's `.timers` file; a payload without the list
+    changes nothing. Never raises."""
+    rows, path = payload.get("session_crons"), _session_file(payload.get("session_id"), ".timers")
+    if path is None or not isinstance(rows, list):
+        return
+    try:
+        marks = []
+        for text in dict.fromkeys(str(x["prompt"]).strip() for x in rows if isinstance(x, dict) and x.get("prompt")):
+            head = CUT_RE.sub("", text)
+            marks.append({"length": len(head), "sha": _digest(head), "cut": head != text})
+        if marks:
+            util.write_json(path, {"timers": marks})
+        else:
+            path.unlink(missing_ok=True)
+    except (OSError, ValueError) as exc:
+        log.log("hooks", f"inbox: timers: {type(exc).__name__}: {exc}")
+
+
+def _scheduled(payload) -> bool:
+    """This session scheduled the prompt for itself (note_timers)."""
+    path, prompt = _session_file(payload.get("session_id"), ".timers"), str(payload.get("prompt") or "").strip()
+    marks = (util.read_dict(path) or {}).get("timers") if path is not None else None
+    try:
+        return any(_digest(prompt[:m["length"]]) == m["sha"] and (m["cut"] or len(prompt) == m["length"])
+                   for m in marks or [])
+    except (KeyError, TypeError):       # a damaged file: the prompt is the owner's, as without one
+        return False
+
+
+def _digest(text) -> str:
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16]
+
+
 def _same_turn(payload) -> bool:
     """Record this prompt's `prompt_id` for its Claude session; True when the previous prompt had the same
     one: Claude Code delivered this prompt (a wake) inside the turn still running. Never raises."""
@@ -511,12 +587,9 @@ def _same_turn(payload) -> bool:
 
 
 def _order(prompt) -> str:
-    """Orche's order line for Main's block: REPORT_LINE for an `[orche]` line (a wake, a delivered line), a
-    task notification, `[drain]` or a status question; OWNER_LINE for any other prompt, the owner's own
-    message, which the reports must not crowd out."""
-    if prompt.lstrip().startswith(("[orche]", TASK_NOTE)) or DRAIN_RE.match(prompt) or STATUS_RE.search(prompt):
-        return REPORT_LINE
-    return OWNER_LINE
+    """Orche's order line for the owner's own prompt: REPORT_LINE for `[drain]` or a status question, else
+    OWNER_LINE: the reports must not crowd their message out."""
+    return REPORT_LINE if DRAIN_RE.match(prompt) or STATUS_RE.search(prompt) else OWNER_LINE
 
 
 def is_handover(ptr) -> bool:
@@ -557,18 +630,27 @@ def _turn_errands(reg, project, shown, lins, owner, prior=None) -> tuple:
         return dict(prior) if isinstance(prior, dict) else {}, False
 
 
+def _for_staff(reg, project, inject, lins, turn) -> bool:
+    """The reply of this Orche turn goes to Staff, not to Main's window: every pointer about to be shown is an
+    errand item, and so was the running turn (`turn`), if any."""
+    return (turn is None or bool(turn.get("staff_only"))) and _turn_errands(reg, project, inject, lins, False)[1]
+
+
 def _prompt_text(payload, started, r, who, me, budget) -> str:
     prompt = payload.get("prompt") or ""
     main = who.member is not None and who.member.kind == "main"
-    owner = not prompt.lstrip().startswith("[orche]") and not orche_prompt(prompt)
+    owner = typed = owners(payload)
     turn = None
     if main:
-        from .flow import lineage     # flow imports inbox: resolved at call time
-        # A wake delivered inside the running turn keeps that turn's record: who started it stays as it was.
+        from .flow import lineage, unseen   # flow imports inbox: resolved at call time
+        reads = lineage.Reads(r.reg)  # read once, when the lineage lines or the list below need them
+        # A prompt delivered inside the running turn keeps that turn's record: who started it stays as it was.
         turn = lineage.read_turn(me) if _same_turn(payload) else None
         if turn is not None:
             owner = turn.get("owner") is not False
         else:
+            if owner:
+                unseen.begin(who.member.project, lineage.read_turn(me))
             lineage.begin_turn(me, owner)  # first: a failure below never leaves the last turn's lineages
     terms = orca.Terminals(orca.hook_deadline(started))
     units.touch_activity(me)
@@ -576,59 +658,73 @@ def _prompt_text(payload, started, r, who, me, budget) -> str:
     head = "\n\n".join(_standing_once(r, payload, who))
     read_at = units.now()   # before the inbox is read: a report landing after it is not this turn's
     items = _jev(prompt, pending(me), terms.deadline)
-    block, tail, named, shown, lins = "", [], [], [], {}
-    # Orche's order line follows who started the turn: a mid-turn wake in the owner's turn stays background.
-    order = (OWNER_LINE if turn is not None and owner else REPORT_LINE if not owner else _order(prompt)) if main else ""
+    block, tail, named, shown, lins, inject, hand, listed, owed = "", [], [], [], {}, [], "", "", None
+    # Orche's order line: the owner's own message comes first in any turn, and a wake inside their turn stays
+    # background; else the reports are the turn.
+    order = ("" if not main else OWNER_LINE if turn is not None and owner else _order(prompt) if typed
+             else REPORT_LINE)
     if items:
         times = [t for t in (pointer_time(p, x) for p, x in items) if t is not None]
         drain_all = (DRAIN_RE.match(prompt) or orche_prompt(prompt) or STATUS_RE.search(prompt)
                      or len(items) >= DRAIN_COUNT or (times and units.now() - min(times) > DRAIN_AGE))
         inject = by_lineage([it for it in items if drain_all or not held(it[1])])
-        if main and any(x.get("unit") == DAILY_UNIT and x.get("from") == "orche" for _p, x in inject):
-            order += " " + DAILY_LINE    # the daily brief is urgent: always shown (fit)
-        hand = ""
-        if inject:
-            if main:     # only a lineage field, or the brief of the pointer's unit, names a lineage
-                lins = {p: lineage.of_pointer(x, r.reg, who.member.project) for p, x in inject}
-                named = [lins[p] for p, _x in inject if lins[p]]
-                # A lineage handed over now is the owner's open request: its errand's own end never reads closed.
-                closing = {lins[p] for p, x in inject if x.get("lineage_closed")}
-                handed = {lins[p] for p, x in inject if is_handover(x)} - closing
-                tail.extend(lineage.lines(r.reg, who.member.project,
-                                          [{"lineage": n} for n in named if n not in handed]))
-                if any(is_handover(x) for _p, x in inject):
-                    alone = not owner and all(is_handover(x) for _p, x in inject)
-                    hand = _handover_line(who.member.project, owner, alone)
-                    if alone:
-                        order = ""
-            held_back = "[orche] inbox: 0000 report(s) left pending for size; they come with the next prompt"
-            fixed = len("\n\n".join(t for t in (head, hand, *tail, held_back, order) if t))
-            block, shown = fit(inject, _stalled(r, inject, terms), budget - fixed - 4)
-            drain([p for p, _x in shown])
-            if len(shown) < len(inject):
-                tail.append(held_back.replace("0000", str(len(inject) - len(shown))))
-            if hand and not any(is_handover(x) for _p, x in shown):
-                hand = ""    # every handover was left pending for size: it comes with its line next prompt
-        waiting = len(items) - len(inject)
-        if waiting:
-            tail.append(f"[orche] inbox: {waiting} note(s) held — FYI from Orche, no action needed; [drain] shows them")
-        if inject and main:
-            # Orche's own order, last in every block Main gets (§14.2); a handover's line goes directly after
-            # the items, or after OWNER_LINE in the owner's turn.
-            if hand and owner:
-                tail.extend([order, hand])
-            else:
-                tail[:0] = [hand] if hand else []
-                if order:
-                    tail.append(order)
+    if main and inject:     # only a lineage field, or the brief of the pointer's unit, names a lineage
+        lins = {p: lineage.of_pointer(x, r.reg, who.member.project) for p, x in inject}
+        named = [lins[p] for p, _x in inject if lins[p]]
+        # A lineage handed over now is the owner's open request: its errand's own end never reads closed.
+        closing = {lins[p] for p, x in inject if x.get("lineage_closed")}
+        handed = {lins[p] for p, x in inject if is_handover(x)} - closing
+        tail.extend(lineage.lines(r.reg, who.member.project, [{"lineage": n} for n in named if n not in handed], reads))
+        if any(is_handover(x) for _p, x in inject):
+            alone = not owner and all(is_handover(x) for _p, x in inject)
+            hand = _handover_line(who.member.project, owner, alone)
+            if alone:
+                order = ""
+    if (order and not (owner or typed) and (inject or turn is None)
+            and not _for_staff(r.reg, who.member.project, inject, lins, turn)):
+        # A turn without a report too: its reply is the newest one in the window.
+        listed, owed = unseen.block(r.reg, who.member.project, named, deadline=terms.deadline, reads=reads)
+        if listed:
+            tail.append(listed)
+            order = WHOLE_LINE
+    if order and any(x.get("unit") == DAILY_UNIT and x.get("from") == "orche" for _p, x in inject):
+        order += " " + (DAILY_WHOLE if listed else DAILY_LINE)    # the daily brief is urgent: always shown (fit)
+    if inject:
+        held_back = "[orche] inbox: 0000 report(s) left pending for size; they come with the next prompt"
+        fixed = len("\n\n".join(t for t in (head, hand, *tail, held_back, order) if t))
+        block, shown = fit(inject, _stalled(r, inject, terms), budget - fixed - 4)
+        drain([p for p, _x in shown])
+        left = [it for it in inject if it not in shown]
+        if left:    # this turn does not tell them: it read the inbox up to the oldest one
+            tail.append(held_back.replace("0000", str(len(left))))
+            read_at = min([read_at, *(t for p, x in left if (t := pointer_time(p, x)) is not None)])
+        if hand and not any(is_handover(x) for _p, x in shown):
+            hand = ""    # every handover was left pending for size: it comes with its line next prompt
+    waiting = len(items) - len(inject)
+    if waiting:
+        tail.append(f"[orche] inbox: {waiting} note(s) held — FYI from Orche, no action needed; [drain] shows them")
+    if main and (inject or listed):
+        # Orche's own order, last in every block Main gets (§14.2); a handover's line goes directly after
+        # the items, or after OWNER_LINE in the owner's turn.
+        if hand and owner:
+            tail.extend([order, hand])
+        else:
+            tail[:0] = [hand] if hand else []
+            if order:
+                tail.append(order)
     errands, staff_only = (_turn_errands(r.reg, who.member.project, shown, lins, owner,
                                          turn.get("errands") if turn is not None else None)
                            if main and shown else ((turn or {}).get("errands") or {}, False))
     if main and turn is not None:   # mid-turn: the running turn also carries the lineages and errands injected now
-        rec = {**turn, "lineages": sorted(set(turn.get("lineages") or []) | set(named)), "errands": errands}
+        rec = {**turn, "lineages": sorted(set(turn.get("lineages") or []) | set(named)), "errands": errands,
+               "read": units.iso(read_at)}
         if shown:   # and-ed: one non-errand item makes the turn a normal one
             rec["staff_only"] = bool(turn.get("staff_only")) and staff_only
+        if owed:
+            rec["unseen"] = owed
+        if typed and not owner:     # the owner wrote into a turn Orche started: its reply answers them, in Main
+            rec.update(asked=True, staff_only=False)
         util.write_json(lineage.turn_path(me), rec)
-    elif main:     # after the drain; `at` is when the inbox was read
-        lineage.write_turn(me, owner, named, at=read_at, errands=errands, staff_only=staff_only)
+    elif main:     # after the drain; `at`: every report before it was shown
+        lineage.write_turn(me, owner, named, at=read_at, errands=errands, staff_only=staff_only, unseen=owed)
     return _within(head, block, "\n\n".join(tail), budget)

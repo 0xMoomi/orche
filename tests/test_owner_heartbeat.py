@@ -193,6 +193,16 @@ class AnsweredTest(BeatCase):
         self.assertIsNone(owner.answer(P, at(2)))
         self.assertEqual(self.shown_at([30, 60]), [])
 
+    def test_a_filled_secret_leaves_the_question_it_replaced_open(self):
+        owner.closing(P, "OWNER: pick a plan", now=at(-60))
+        owner.closing(P, "OWNER: pick a color", now=at(-30))
+        owner.closing(P, "OWNER: secret STRIPE_KEY", now=T0)
+        self.request("STRIPE_KEY", "filled", filled=at(7))
+        self.assertEqual(owner.answer(P, at(7)), "secret")
+        self.assertEqual(self.ask(), {"text": "pick a color", "at": iso(T0), "kind": "owner", "source": "main",
+                                      "also": ["pick a plan"]})
+        self.assertIsNone(owner.answer(P, at(8)))
+
     def test_a_filled_secret_answers_it_and_main_hears_once_which_unit_to_resume(self):
         self.report("blocked", at(-5), owner="secret STRIPE_KEY", brief_rev=2)
         owner.closing(P, "OWNER: secret STRIPE_KEY", now=T0)

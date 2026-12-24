@@ -644,8 +644,7 @@ def _turn(session, payload) -> bool:
     inside the running turn, which keeps its record. True when the turn is the owner's."""
     from . import inbox, log
     from .flow import lineage
-    prompt = str(payload.get("prompt") or "")
-    owner = not prompt.lstrip().startswith("[orche]") and not inbox.orche_prompt(prompt)
+    owner = inbox.owners(payload)
     try:
         turn = lineage.read_turn(session) if inbox._same_turn(payload) else None
         if isinstance(turn, dict):

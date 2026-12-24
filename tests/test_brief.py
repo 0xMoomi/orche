@@ -503,6 +503,9 @@ class FindTest(StoreCase):
             (b"rev: 2\n\xff\xfe\n", 0, {}),
             ("STANDING\nto: someone-else\n\n## Brief u\nTO   div-acme-rnd\n", 1, {"TO": "div-acme-rnd"}),
             ("rev: 4\n## Brief notes in STANDING\nGOAL fake\n## Brief u\nGOAL real\n", 4, {"GOAL": "real"}),
+            ("rev: 5\n## Brief u\nGOAL real\n  ## Brief x in a value\n", 5, {"GOAL": "real\n## Brief x in a value"}),
+            ("rev: 6\n## Brief u\nGOAL see ## Brief x\n", 6, {"GOAL": "see ## Brief x"}),
+            ("rev: 7\nGOAL fake\n## Briefing\n", 7, {}),
         ]
         for text, rev, fields in rows:
             with self.subTest(text=text):
