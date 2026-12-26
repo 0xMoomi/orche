@@ -44,7 +44,7 @@ def register(subparsers):
 
 def _drop_inherited_tag():
     """A run started inside another run's worker (its Bash runs `orche run <other>`) inherits that
-    run's ORCHE_RUN_ID, and the other run's end-of-run sweep would kill it. `ps -E` and
+    run's ORCHE_RUN_ID, and the other run's end-of-run sweep would kill it. The kernel and
     /proc/<pid>/environ show the environment the process was exec'd with, which unsetenv does not
     change, so a process started as the CLI re-execs itself without the tag; in-process (tests) the
     variable is only removed from os.environ (headless.env never passes it on either way)."""

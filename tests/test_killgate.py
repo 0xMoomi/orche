@@ -308,6 +308,17 @@ class ByLookupTest(KillCase):
                     "P=$(lsof -i :3002 | grep LISTEN | awk '{print $2}'); kill $P")
         self.refused("lsof -nP -iTCP:3002 -sTCP:LISTEN; lsof -ti:3002 | xargs kill")    # said of another lookup
 
+    def test_a_question_about_one_program_names_no_other(self):
+        """A loop that asks `lsof` where each program runs before it ends it: it counts where the pids come from."""
+        self.passes("for p in $(pgrep -f test_cart.py); do lsof -a -p $p -d cwd -Fn | grep -q /w && kill $p; done",
+                    "kill $(pgrep -f test_cart.py | while read p; do lsof -a -p $p -d cwd -Fn | grep -q /w && echo $p; done)",
+                    *(f"kill $(pgrep -f test_cart.py | while read p; do lsof {asks} | grep -q w && echo $p; done)" for asks in
+                      ('-p "$p"', "-p$p", "-Fn -p ${p}", "-ap $p -d cwd", "-Pan -p $p -i", "-a -d cwd -p$p")))
+        self.refused("for p in $(pgrep -f 'next dev'); do lsof -a -p $p -d cwd -Fn | grep -q /w && kill $p; done",
+                     "kill $(lsof -t -p $p -i :3001)",       # that or the port: `-a` asks for both
+                     "kill $(lsof -t -p$p -d cwd)", "kill $(lsof -t -p $p /w)", "kill $(lsof -t -p)",
+                     "kill $(lsof -a -p $p -i :$PORT -t)", "kill $(lsof -t -i :$PORT)")
+
     def test_the_parent_that_a_lookup_names_is_checked(self):
         self.refused("pkill -P $(pgrep -f 'next dev')", "for p in $(pgrep -f 'next dev'); do pkill -P $p; done",
                      "P=$(lsof -ti:3001); pkill -TERM -P $P")
@@ -334,7 +345,7 @@ class ByLookupTest(KillCase):
                         "kill $(ps aux | grep '[t]est_cart' | awk '{print $2}')", "ps -u $UID -o pid,args | xargs kill",
                         "ps -U 501 -o pid= | xargs kill", "ps -u $(id -u) -o pid= | xargs kill", "ps -eopid,args | xargs kill",
                         "ps -u sam -o pid=,comm= | xargs kill", "ps -t ttys001 -o pid= | xargs kill"):
-            self.assertIn("pkill -f", self.reason(command))
+            self.assertRegex(self.reason(command), r"Run the list alone, .* `kill <pid> <pid>`.* `pkill -f ")
         self.passes("kill -- -$(ps -o pgid= -p $PID | tr -d ' ')", "ps -o pid= --ppid $$ | xargs kill",
                     "kill $(ps -o ppid= 160)", "kill $(ps -o pgid= $(cat dev.pid))", "kill $(ps -fp $PID -o ppid=)",
                     "ps -p160 -o ppid= | xargs kill")      # about one program the session knows: no list
@@ -481,17 +492,6 @@ class WindowTest(KillCase):
         self.enter(mock.patch.object(killgate, "BSD", False))       # Linux hides only what another user runs
         self.refused("pkill -f dev.sh", session="main-acme")
 
-    def test_the_environment_as_macos_prints_it(self):
-        """There `ps -E` gives one line of text, not one entry a variable."""
-        self.table = [procs.Proc(p.pid, p.ppid, p.pgid, p.args, p.env and " ".join(("TERM=xterm", *p.env, "A=b c")), 1.0)
-                      for p in TABLE]
-        self.test_a_window_ends_its_own_programs_only()
-        self.test_a_run_it_dispatched_is_not_its_own()
-        self.enter(mock.patch.dict(os.environ, {"ORCHE_RUN_ID": RID}))
-        self.sees(150)
-        self.passes("pkill -f test_cart.py")
-        self.refused("pkill -f 'next dev'")
-
     def test_a_run_it_dispatched_is_not_its_own(self):
         """The runner inherits Main's session name; the worker's programs carry their run's tag."""
         self.refused("pkill -f orche.py", "kill 120", "pkill -f test_cart.py", session="main-acme")
@@ -501,10 +501,10 @@ class WindowTest(KillCase):
 class RealProcessTest(support.TempHomeCase):
     """The hook itself, with real programs, the real `ps` and the real `pgrep`."""
 
-    def program(self, *words, **env):
+    def program(self, *words, code="import time; time.sleep(60)", **env):
         """A real program with `words` in its command line, on its own, away from this test's process tree."""
         clean = {k: v for k, v in os.environ.items() if not k.startswith("ORCHE_")}
-        p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *words], env={**clean, **env},
+        p = subprocess.Popen([sys.executable, "-c", code, *words], env={**clean, **env},
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.addCleanup(p.wait)
         self.addCleanup(lambda: p.poll() is None and os.kill(p.pid, signal.SIGKILL))
@@ -533,7 +533,22 @@ class RealProcessTest(support.TempHomeCase):
         self.assertIn("1 program", self.hook(f"pkill -9 -f '{mark} theirs'", **run))
         self.assertIsNone(self.hook(f"pkill -f '{mark} gone'", **run))
         line = (self.home / "logs" / "events.log").read_text().splitlines()[0]
-        self.assertIn("gate=env_read session=div-acme-build tool=Bash what=[orche] ", line)
+        self.assertRegex(line, r"gate=env_read session=div-acme-build tool=Bash what=\[orche\] .* start \([Pp]ython")
+
+    @unittest.skipUnless(sys.platform == "darwin", "Linux keeps the environment of a renamed program")
+    def test_a_server_of_its_own_that_renamed_itself(self):
+        """`next-server (v16)`, `npm run dev`: `ps -E` shows no environment of these, so a worker could not end its own
+        server by its port or name, and `kill <pid>` ended another's."""
+        mark, rid = f"killgate-{uuid.uuid4().hex}", f"acme-u-1@{time.time_ns()}"
+        run = {"ORCHE_SESSION": "div-acme-build", "ORCHE_RUN_ID": rid}
+        self.program(f"{mark} mine", code=support.RENAME, ORCHE_RUN_ID=rid)
+        other = self.program(f"{mark} theirs", code=support.RENAME, ORCHE_RUN_ID="beta-u-1@7")
+        end = time.monotonic() + 10
+        while len(shell.run(["pgrep", "-f", f"^{mark}"], timeout=5).out.split()) < 2 and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertIsNone(self.hook(f"pkill -f '^{mark} mine'", **run))
+        self.assertIn("1 program", self.hook(f"pkill -f '^{mark}'", **run))
+        self.assertIn("1 program", self.hook(f"kill {other.pid}", **run))
 
     @unittest.skipUnless(sys.platform == "darwin", "BSD pkill reads words after the pattern as patterns")
     def test_the_command_that_closed_every_window(self):

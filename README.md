@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.27.1** (2026-12-27): A worker can end its own dev server again: on macOS one that renames itself (`next dev`) looked like somebody else's. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.27.1)
 - **0.27.0** (2026-12-26): A worker can no longer close your windows or another project's server by mistake: a command that ends programs is checked before it runs. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.27.0)
 - **0.26.4** (2026-12-24): A window on a busy machine keeps taking its reports at once: Orche gives it 15 s to wake, not 5. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.4)
-- **0.26.3** (2026-12-24): A window that ran `cd` still hears Orche: Main takes a report at once instead of waiting for a typed line. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.3)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).

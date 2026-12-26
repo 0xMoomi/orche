@@ -1649,7 +1649,7 @@ class EnvReadGateTest(HookCase):
         self.assertEqual(self.gate("Read", {"file_path": "/x/.env.local"}, ORCHE_SESSION="div-acme-build"), "deny")
         [line] = [x for x in events.read_text().splitlines() if "gate=" in x]
         self.assertIn("gate=env_read session=div-acme-build tool=Read what=", line)
-        self.assertLessEqual(len(line.split("what=", 1)[1]), 80)
+        self.assertLessEqual(len(line.split("what=", 1)[1]), 160)
 
     def test_transcripts_are_never_read_into_a_session(self):
         """A Claude Code transcript refills the context; Read, Grep and Bash on one are refused
@@ -1821,7 +1821,8 @@ class EnvReadGateTest(HookCase):
                 "base64 tls.key", "cat cert.P12", "cat .e*", "cat $'\\x2eenv'", "cat -- .env", "less < .env",
                 "dd if=.env", "while read l; do :; done < .env", "xargs cat < .env", "echo $(cat .env)",
                 "echo 'cat .env' | sh", "bash <<EOF\ncat .env\nEOF", "eval 'printenv'", "rg -g '.env*' KEY",
-                "trap 'cat .env' EXIT",
+                "trap 'cat .env' EXIT", "node -e 'show(`.env`)'", "node -e 'run(`cat .env`)'",
+                "ruby -e 'puts `cat .env`'", "perl -e 'print `cat .env`'", "php -r 'echo `cat .env`;'",
                 "grep --include=.env.local -r KEY .", "grep -r KEY secrets/", "git grep KEY -- .env",
                 "perl -e 'print %ENV'", "ruby -e 'p ENV'", "php -r 'print_r(getenv());'",
                 "awk 'BEGIN{for(k in ENVIRON) print k}'", "python3 -c \"print(dict(os.environ))\"",
@@ -1832,6 +1833,9 @@ class EnvReadGateTest(HookCase):
                  "cat <<EOF\nnever \\$(cat .env) or \\`cat .env\\`\nEOF", "command -v env", "command -v printenv",
                  "cp .env.example .env", "echo .env >> .gitignore", "export FOO=1", "set -e", "ls *.py", "cat *",
                  "trap 'rm -f .env.tmp' EXIT", "trap - EXIT",
+                 # Python has no backtick strings: a text of several lines that names a file
+                 "python3 - <<'EOF'\nadd = \"\"\"it's the rule\nfor `.env` files\"\"\"\nEOF",
+                 "python3 - <<'EOF'\nadd = \"\"\"it's `<T>useRef()` or `<A>b(); y`\"\"\"\nEOF",
                  "cat lib/orche/secrets/__init__.md", "grep -rn secret README.md", "git log --grep '.env'",
                  "rg foo -g '*.py' secrets/", "python3 -c \"import os; print(os.environ.get('HOME'))\"",
                  "python3 -c \"import subprocess, os; subprocess.run(['ls'], env=os.environ)\"",
@@ -2035,7 +2039,7 @@ class ScopeGateTest(HookCase):
         self.assertEqual(self.gate("src/search/index.ts")["permissionDecision"], "deny")
         [line] = [x for x in events.read_text().splitlines() if "gate=" in x]
         self.assertRegex(line, r"gate=scope session=\S+ tool=\S+ what=")
-        self.assertLessEqual(len(line.split("what=", 1)[1]), 80)
+        self.assertLessEqual(len(line.split("what=", 1)[1]), 160)
 
     def test_inside_scope_and_orche_allowed(self):
         self.assertIsNone(self.run_hook("scope_gate.py", self.payload("pretool_edit.json")).stdout or None)

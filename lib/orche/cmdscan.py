@@ -321,7 +321,7 @@ class _Scanner:
                     i += 2 if text[i + 1:i + 2] == "&" else 1
             elif c == "(" and (self.word or self.cur.words) and FUNCTION.match(text, i):
                 self.end_word()
-                self.cur.defines = self.cur.words[-1]
+                self.cur.defines = "".join(self.cur.words[-1:]) or None     # none: `<T>useRef()`, a redirection
                 self.end_command()
                 i = FUNCTION.match(text, i).end()
             elif c in SEPARATORS:

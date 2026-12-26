@@ -39,6 +39,11 @@ def ps_fails(argv, *, timeout, input, env=None):
     return REAL_SHELL(argv, timeout=timeout, input=input)
 
 
+def fake_ps(argv, *, timeout, input, env=None):
+    """shell.RUNNER whose `ps` lists two programs."""
+    return shell.Result(0, "201 1 201 01:02 node w.js\n202 201 201 00:05 sleep 60\n", "", list(argv))
+
+
 def untagged_env(**extra):
     return {**{k: v for k, v in os.environ.items() if k != procs.ENV}, **extra}
 # A grandchild that leaves claude's process group and session (as `setsid` would) and records its pid.
@@ -160,11 +165,11 @@ class EnvSweepTest(SweepCase):
             with mock.patch.object(shell, "RUNNER", lambda argv, *, timeout, input: shell.Result(
                     124, "", "timeout", list(argv))):
                 self.assertIsNone(procs.sweep(run))
-            # either table missing is no table: never an "all clear" that drops a pending sweep
-            for broken in (procs.ARGS_PS, procs.ENV_PS):
-                with mock.patch.object(shell, "RUNNER", lambda argv, *, timeout, input, b=broken: (
-                        shell.Result(1, "", "x", list(argv)) if list(argv) == b else REAL_SHELL(argv, timeout=timeout, input=input))):
-                    self.assertIsNone(procs.find(run))
+            # no command lines or no environments is no table: never an "all clear" that drops a pending sweep
+            with mock.patch.object(shell, "RUNNER", ps_fails):
+                self.assertIsNone(procs.find(run))
+            with mock.patch.object(shell, "RUNNER", fake_ps), mock.patch.object(procs, "_kernel", side_effect=OSError):
+                self.assertIsNone(procs.find(run))
         self.assertIsNone(procs.find(run, timeout=0))
         self.assertIsNone(procs.find("", timeout=1))
 
@@ -181,29 +186,59 @@ class EnvSweepTest(SweepCase):
         self.assertEqual(worker.wait(timeout=5), -signal.SIGTERM)
         self.assertIsNone(grep.poll())
 
-    def test_the_two_tables_and_the_environment_suffix(self):
-        """macOS: a pid's environment is its `ps -E` line after the exact arguments-only prefix; the
-        tag must stand there as a whole token. A prefix that does not match, a pid listed twice
-        (a line break inside a value), or a pid missing from the -E table is no environment match."""
-        run = rid("u")
-        tag = f"{procs.ENV}={run}"
-        args = {201: "/bin/grep " + tag, 202: "python w.py", 203: "python w.py", 204: "python w.py",
-                205: "python w.py", 206: "python w.py", 207: "python w.py"}
-        env = {201: f"/bin/grep {tag} HOME=/h", 202: f"python w.py HOME=/h {tag}", 203: f"python other.py {tag}",
-               205: f"python w.py X={tag}", 206: f"python w.py {tag}0", 207: f"python w.py {tag}"}
-        args_out = "".join(f"{pid} 1 {pid} 01:02 {cmd}\n" for pid, cmd in args.items())
-        env_out = "".join(f"{pid} {line}\n" for pid, line in env.items()) + f"207 {tag}\n"
+    def test_the_environment_in_the_kernels_block(self):
+        """macOS keeps a program's argument count, path, arguments and environment in one block, each ended by a
+        NUL. The tag counts in the environment only. A program that renamed itself leaves a gap where its
+        arguments were; Apple's own programs have no environment there."""
+        def block(args, env=(), *, count=None, gap=0):
+            words = (*args, *[b""] * gap, *env)
+            return (count or len(args)).to_bytes(4, sys.byteorder) + b"\0".join((b"/bin/node\0\0", *words, b""))
+        tag, seen = b"ORCHE_RUN_ID=u@1", ("HOME=/h", "ORCHE_RUN_ID=u@1")
+        for raw, env in ((block([b"node", b"w.js"], [b"HOME=/h", tag]), seen),
+                         (block([b"grep", tag], [b"HOME=/h"]), ("HOME=/h",)),
+                         (block([b"node", b"", b"x"], [b"HOME=/h", tag]), seen),
+                         (block([b"next-server (v16)"], [b"HOME=/h", tag], count=3, gap=40), seen),
+                         (block([b"/bin/sleep", b"60"]), ()),
+                         (block([b"node"], [b"A=caf\xff"]), ("A=caf\ufffd",))):
+            self.assertEqual(procs._environment(raw), env, raw)
 
-        def fake(argv, *, timeout, input, env=None):
-            return shell.Result(0, args_out if list(argv) == procs.ARGS_PS else env_out, "", list(argv))
-        with mock.patch.object(shell, "RUNNER", fake), mock.patch.object(procs, "_linux", return_value=False):
+    def test_the_table_of_command_lines_and_environments(self):
+        """A pid listed twice is dropped; one the kernel tells nothing about has no environment."""
+        out = "201 1 201 01:02 node w.js\n202 201 201 00:05 sleep 60\n203 1 203 1-00:00:01 x\n203 1 203 00:01 y\n"
+        with mock.patch.object(shell, "RUNNER", lambda argv, **kw: shell.Result(0, out, "", list(argv))), \
+                mock.patch.object(procs, "_linux", return_value=False), \
+                mock.patch.object(procs, "_kernel", return_value={201: ("ORCHE_RUN_ID=u@1",)}):
             table = {p.pid: p for p in procs.table()}
-            self.assertEqual(procs.find(run), {202})
-        self.assertEqual((table[201].env, table[202].env), ("HOME=/h", f"HOME=/h {tag}"))
-        self.assertEqual([table[p].env for p in (203, 204, 207)], [None, None, None])
-        self.assertAlmostEqual(table[202].start, time.time() - 62, delta=2)
+            self.assertEqual(procs.find("u@1"), {201, 202})
+        self.assertEqual([(p.pid, p.ppid, p.pgid, p.args, p.env) for p in table.values()],
+                         [(201, 1, 201, "node w.js", ("ORCHE_RUN_ID=u@1",)), (202, 201, 201, "sleep 60", None)])
+        self.assertAlmostEqual(table[201].start, time.time() - 62, delta=2)
         self.assertEqual((procs._etime("1-02:03:04"), procs._etime("03:04"), procs._etime("x")),
                          (93784, 184, None))
+
+    @unittest.skipUnless(sys.platform == "darwin", "Linux keeps the environment of a renamed program")
+    def test_a_program_that_renamed_itself_is_found(self):
+        """`ps -E` shows no environment of `npm run dev` or `next-server (v16)`: a server a run left behind lived on."""
+        run = rid()
+        server = self.tagged(run, ("-c", support.RENAME, "dev-server (v1)"))
+        self.assertTrue(self.wait_for(lambda: any(p.pid == server.pid and p.args.startswith("dev-server (v1)")
+                                                  for p in procs.table() or [])))
+        self.assertEqual(procs.sweep(run, wait_s=0.5), [server.pid])
+
+    def test_a_kernel_that_does_not_answer_keeps_the_ps_rules(self):
+        """Reading a program stuck in the kernel can block: no table then, within the deadline."""
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(procs, "_kernel", lambda pids: release.wait(30)), \
+                mock.patch.object(procs, "_linux", return_value=False), \
+                mock.patch.object(shell, "RUNNER", fake_ps), mock.patch.object(procs, "PS_TIMEOUT_S", 0.3):
+            started = time.monotonic()
+            with self.assertRaises(procs.NoTime):
+                procs._table(time.monotonic() + 0.2)
+            self.assertIsNone(procs._table(time.monotonic() + 5.0))
+            self.assertLess(time.monotonic() - started, 1.3)
+        with self.assertRaises(procs.NoTime):       # no time left to start it, however fast it would be
+            procs._within(time.monotonic(), dict)
 
     def test_a_start_from_etime_is_never_early(self):
         """macOS `ps` etime is its own whole second minus the start's whole second: a process
@@ -211,9 +246,9 @@ class EnvSweepTest(SweepCase):
         `now - etime` gave 100.1, so a hidden claude started just after its lock's `started_ns`
         failed `started at or after`), and is at most 1 s late."""
         def fake(argv, *, timeout, input, env=None):
-            out = "301 1 301 00:01 claude --mcp-config m.json\n" if list(argv) == procs.ARGS_PS else "301 claude --mcp-config m.json\n"
-            return shell.Result(0, out, "", list(argv))
+            return shell.Result(0, "301 1 301 00:01 claude --mcp-config m.json\n", "", list(argv))
         with mock.patch.object(shell, "RUNNER", fake), mock.patch.object(procs, "_linux", return_value=False), \
+                mock.patch.object(procs, "_kernel", return_value={}), \
                 mock.patch.object(procs.time, "time", return_value=101.1):
             [proc] = procs.table()
         self.assertEqual(proc.start, 101)
@@ -385,26 +420,16 @@ class ReconcileTest(SweepCase):
         shown = getattr(self, "sip_off", set())
         if not shown:
             return runs.reconcile(runs.registry.load(), "acme", budget_s=budget_s)
-        with mock.patch.object(shell, "RUNNER", self.sip_ps(shown)):
+        with self.sip_ps(shown):
             return runs.reconcile(runs.registry.load(), "acme", budget_s=budget_s)
 
     @staticmethod
     def sip_ps(pids):
-        """The real `ps`, except that `ps -axwwE` shows only the arguments of `pids` (Apple binaries
-        whose environment macOS shows because SIP is off, as on GitHub's runners): what SIP hides."""
-        def run(argv, *, timeout, input, env=None):
-            res = REAL_SHELL(argv, timeout=timeout, input=input)
-            if list(argv) != procs.ENV_PS or not res.ok:
-                return res
-            lines = []
-            for line in res.out.splitlines():
-                pid = line.split(None, 1)[0] if line.strip() else ""
-                if pid.isdigit() and int(pid) in pids:
-                    line = pid + " " + REAL_SHELL(["ps", "-ww", "-o", "command=", "-p", pid], timeout=timeout,
-                                                  input=None).out.strip()
-                lines.append(line)
-            return shell.Result(res.code, "\n".join(lines) + "\n", res.err, res.argv)
-        return run
+        """The kernel's answer without the environment of `pids` (Apple binaries whose environment macOS
+        shows because SIP is off, as on GitHub's runners): what SIP hides."""
+        real = procs._kernel
+        return mock.patch.object(procs, "_kernel", lambda asked: {
+            pid: () if pid in pids else env for pid, env in real(asked).items()})
 
     def from_target(self):
         return [p for p in self.pointers("main-acme") if p["from"] == "div-acme-build"]
@@ -570,7 +595,7 @@ class ReconcileTest(SweepCase):
 
     def hidden_claude(self, mcp_path):
         """An env-hidden stand-in for a runner claude (its own group) whose command line carries
-        `--mcp-config <mcp_path>`: macOS an Apple /bin/sh (`ps -E` hides its environment; with SIP
+        `--mcp-config <mcp_path>`: macOS an Apple /bin/sh (whose environment it hides; with SIP
         off it does not, and reconcile() hides it through sip_ps), Linux a non-dumpable process
         (prctl PR_SET_DUMPABLE 0: /proc/<pid>/environ refuses)."""
         if not procs._linux():
@@ -643,8 +668,8 @@ class ReconcileTest(SweepCase):
         self.assertFalse(mine[5].exists())          # the run's own config goes with its lock
 
     def test_a_ps_cut_short_by_the_budget_is_no_time_not_a_failure(self):
-        """m-1 (the review's probe D2): `ps` works but takes 1.2 s; the prompt hook's 2 s budget
-        leaves the second `ps` less than its full PS_TIMEOUT_S and it times out. Three such passes
+        """m-1 (the review's probe D2): `ps` works but takes 1.2 s; a budget of 1 s leaves it less than
+        its full PS_TIMEOUT_S and it times out. Three such passes
         never count toward SWEEP_TRIES: the pending sweep stays (its claude is gone) and a later
         reconcile with time kills the tagged leftover. A `ps` that times out with its full
         timeout still counts."""
@@ -667,7 +692,7 @@ class ReconcileTest(SweepCase):
         with mock.patch.object(procs, "_linux", return_value=False):
             with mock.patch.object(shell, "RUNNER", slow_ps):
                 for _ in range(3):
-                    self.assertEqual(self.reconcile(budget_s=2.0), [])
+                    self.assertEqual(self.reconcile(budget_s=1.0), [])
             self.assertTrue(record.exists())
             self.assertNotIn("sweep_failures", json.loads(record.read_text()))
             self.assertIsNone(leftover.poll())

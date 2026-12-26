@@ -6,6 +6,7 @@ import email.message
 import io
 import json
 import os
+import random
 import stat
 import subprocess
 import sys
@@ -1159,6 +1160,26 @@ class CmdScanTest(support.TempHomeCase):
         self.assertEqual([c.defines for c in cmds if c.defines], ["stop", "go"])
         self.assertEqual(cmdscan.argv(cmdscan.scan("command -v security x")[0]), ["command", "-v", "security", "x"])
         self.assertEqual(cmdscan.argv(cmdscan.scan("command -p security x")[0]), ["security", "x"])
+
+    def test_brackets_after_a_redirection_define_nothing(self):
+        """`<T>useRef()` in a TypeScript string reads as two redirections and a pair of brackets."""
+        for text in ("<T>useRef() x", ">f() { ls; }", "<<< a() b", "x = <A>b(); y"):
+            self.assertEqual([c.defines for c in cmdscan.scan(text) if c.defines and not c.words], [], text)
+
+    def test_no_text_breaks_the_scanner(self):
+        """The gates refuse a command whose reading raises, so only TooDeep may come out."""
+        rng = random.Random(7)
+        bits = ("(", ")", "()", "<", ">", "<<", "<<<", "<<EOF", "\nEOF\n", "\n", "|", "&&", "&>", ";", "$(", "${", "{",
+                "}", "`", "'", '"', "\\", "$'", " ", " ", "#", "=", "P=", "$P", "f", "x", "function", "f() {", "do", "done",
+                "kill", "eval", "trap", "sh -c", "env", "sudo", "timeout 5", "watch", "--", "<T>", "2>&1", "<(", "\r")
+        for _ in range(4000):
+            text = "".join(rng.choice(bits) for _ in range(rng.randint(2, 12)))
+            try:
+                [cmdscan.argv(c) for c in cmdscan.scan(text)]
+            except cmdscan.TooDeep:
+                pass
+            except Exception as exc:  # noqa: BLE001
+                self.fail(f"{type(exc).__name__}: {text!r}")
 
     def test_a_function_written_with_the_keyword(self):
         self.assertEqual(cmdscan.argv(cmdscan.scan("A+=1 security x")[0]), ["security", "x"])

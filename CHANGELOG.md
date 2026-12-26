@@ -3,6 +3,20 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.27.1 — 2026-12-27
+
+### Fixed
+
+- A worker can end its own dev server again. On macOS a program that renames itself while it runs (`next dev`,
+  `npm run dev`) looked like somebody else's, so 0.27.0 refused `lsof -ti tcp:3000 | xargs kill` on the very server that
+  the same worker had started. Orche now asks the system itself who started it. For the same reason it no longer lets a
+  worker end another worker's server of that kind by its number, and it ends one that a finished unit left running.
+- A command that writes TypeScript through Python is no longer refused as too complex to check when the code holds a
+  type in angle brackets before a call (`<T>useRef()`), nor one whose text names a `.env` file in backticks.
+- A loop that asks where each program runs before it ends it (`lsof -p $pid`) passes when its pids come from a lookup
+  that Orche can check. Where it cannot, as with pids read off `ps`, the refusal now says the shortest way first: look
+  at the list, then name the pids.
+
 ## 0.27.0 — 2026-12-26
 
 ### Added

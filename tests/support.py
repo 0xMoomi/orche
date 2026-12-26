@@ -628,3 +628,17 @@ def declare_team(repo: Path, plugin_id=TEAM_PLUGIN) -> None:
     (repo / ".claude" / "settings.json").write_text(json.dumps({
         "enabledPlugins": {plugin_id: True, "a-disabled@x": False},
         "extraKnownMarketplaces": {market: {"source": {"source": "github", "repo": f"{market}/{market}"}}}}))
+
+
+# A program that writes a new title over its command line, as `npm run dev` and `next-server` do (macOS).
+RENAME = """import ctypes, sys, time
+c, line = ctypes.CDLL(None), ctypes.POINTER(ctypes.c_char)
+c._NSGetArgv.restype, c._NSGetArgc.restype = ctypes.POINTER(ctypes.POINTER(line)), ctypes.POINTER(ctypes.c_int)
+argv, n = c._NSGetArgv()[0], c._NSGetArgc()[0]
+start, last = ctypes.addressof(argv[0].contents), ctypes.addressof(argv[n - 1].contents)
+size = last + len(ctypes.string_at(last)) - start
+title = sys.argv[1].encode()
+ctypes.memset(start, 0, size)
+ctypes.memmove(start, title, len(title))
+time.sleep(60)
+"""

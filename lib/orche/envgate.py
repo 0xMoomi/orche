@@ -43,8 +43,8 @@ skipped). Refused:
   `"CI" in os.environ`, `len(os.environ)`, `Object.keys(process.env)`, `ENV.keys`, a lookup such as
   `os.environ.get("HOME")` or `process.env.NODE_ENV`, and `for k in os.environ:` when the code
   prints nothing), a string literal naming a secret path
-  (`open('.env')`), or a multi-word string literal that is itself a refused command
-  (`os.system('cat .env')`, `execSync('printenv')`);
+  (`open('.env')`; backticks only where they are one, so not in Python), or a multi-word string
+  literal that is itself a refused command (`os.system('cat .env')`, `execSync('printenv')`);
 - shells (`sh -c`, `bash -c`, a heredoc or text piped into a shell, `eval`, `trap`, `watch`,
   `script -c`, `flock -c`, `env -S`) have their string re-scanned as a command.
 Fail closed: nesting past the depth limit or any exception while scanning text that passed the
@@ -128,7 +128,9 @@ ENV_DUMPS = {
 FOR_LOOP = re.compile(r"\bfor\s+\w+\s+in\s+(?:os\.)?$")
 PRINTS = re.compile(r"\b(?:print|pprint|write|writelines|dump|dumps|echo|log|info|debug|warning|error|exit|"
                     r"SystemExit)\s*\(|\b(?:raise|return)\b")
-STRING_LITERAL = re.compile(r"'([^'\n]{1,300})'|\"([^\"\n]{1,300})\"|`([^`\n]{1,300})`")
+_QUOTED = r"'([^'\n]{1,300})'|\"([^\"\n]{1,300})\""
+STRING_LITERAL = re.compile(_QUOTED + r"|`([^`\n]{1,300})`")
+PYTHON_LITERAL = re.compile(_QUOTED)      # no backticks: there they stand in text about a file or a command
 
 
 class TooComplex(Exception):
@@ -225,7 +227,7 @@ def code_denied(code, family, depth=0) -> bool:
             if family == "python" and FOR_LOOP.search(before) and not PRINTS.search(code):
                 continue
             return True
-    for m in STRING_LITERAL.finditer(code):
+    for m in (PYTHON_LITERAL if family == "python" else STRING_LITERAL).finditer(code):
         literal = next(g for g in m.groups() if g is not None)
         if secret_path(literal) or literal.strip() == "printenv":
             return True

@@ -3,16 +3,15 @@
 The runner gives claude ORCHE_RUN_ID (headless.env); every process claude starts inherits it,
 also one that left claude's process group (`setsid`, a daemon), which a process-group kill misses.
 
-The tag counts only in a process's ENVIRONMENT, never in its arguments (`grep ORCHE_RUN_ID=<id>`
-must survive). macOS/BSD: two tables, `ps -axww` (arguments only) and `ps -axwwE` (the environment
-follows the arguments, with no separator); a pid's environment is its `-E` line after the exact
-arguments-only prefix, and the tag must stand there as a whole token. A pid missing from either
-table, listed twice, or whose prefix does not match is no environment match. Linux:
-/proc/<pid>/environ, one exact entry. Both tables are read as text decoded with errors="replace"
-(shell.py): a non-UTF-8 byte anywhere in the table never stops a sweep.
+The tag counts only in a process's ENVIRONMENT, as one exact entry, never in its arguments
+(`grep ORCHE_RUN_ID=<id>` must survive). Linux: /proc/<pid>/environ. macOS: the command lines from
+`ps -axww`, the environments from the kernel (`sysctl` KERN_PROCARGS2, _kernel): `ps -E` stops at the
+first gap in the same block, so it shows none for a program that renamed itself (`npm run dev`,
+`next-server (v16)`), which would outlive its run. A pid listed twice is dropped. Everything is
+decoded with errors="replace": a non-UTF-8 byte anywhere in the table never stops a sweep.
 
 A process carrying the tag counts, and so do its descendants and the members of a group it leads:
-macOS hides the environment of Apple platform binaries (/bin/sh, /bin/sleep, …) from `ps -E`, and
+macOS hides the environment of Apple platform binaries (/bin/sh, /bin/sleep, …), and
 Linux the environment of another user's or a non-dumpable process; those are still found through a
 tagged parent or group leader. A lost run's claude (reconcile) is a further root only when it is
 that run's claude beyond doubt (see _is_claude).
@@ -21,9 +20,10 @@ sweep() kills them: SIGTERM, SIGKILL after `wait_s`. Never this process or its p
 -> nothing is signalled: None when the table is unreadable (a `ps` failed, or timed out with its
 full PS_TIMEOUT_S), NoTime raised when the caller's deadline cut the read short (a `ps` that could
 not start, or timed out under a shorter timeout): "no time", never "ps broken" (runs/__init__.py counts
-only the first toward SWEEP_TRIES). The Linux /proc walk keeps the same rules as one `ps`: it runs
-in a daemon thread joined for at most PS_TIMEOUT_S (or what the deadline leaves), so a /proc read
-that blocks (a process stuck in the kernel holding its memory lock) never stretches the caller.
+only the first toward SWEEP_TRIES). The kernel read and the Linux /proc walk keep the same rules as
+one `ps` (_within): each runs in a daemon thread joined for at most PS_TIMEOUT_S (or what the deadline
+leaves), so a read that blocks (a process stuck in the kernel holding its memory lock) never stretches
+the caller.
 """
 import os
 import re
@@ -38,13 +38,13 @@ from pathlib import Path
 from . import paths, shell
 
 ENV = "ORCHE_RUN_ID"
-PS_TIMEOUT_S = 2.0   # each of the two `ps` calls (or the whole /proc walk)
+PS_TIMEOUT_S = 2.0   # the `ps` call and the kernel read, each (or the whole /proc walk)
 TABLE_S = 2 * PS_TIMEOUT_S
 WAIT_S = 2.0         # SIGTERM -> SIGKILL
 MARGIN_S = 0.05      # a `ps` is started only when it can finish this long before the deadline
 PROC = Path("/proc")
 ARGS_PS = ["ps", "-axww", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "etime=", "-o", "command="]
-ENV_PS = ["ps", "-axwwE", "-o", "pid=", "-o", "command="]
+KERN_PROCARGS2 = (1, 49)      # sysctl's CTL_KERN and what to ask it: a program's arguments and environment
 
 
 @dataclass(frozen=True)
@@ -53,8 +53,7 @@ class Proc:
     ppid: int
     pgid: int
     args: str        # the command line ('' when unknown)
-    env: object      # str (macOS: what follows the arguments) / tuple (Linux: entries); '' / () /
-                     # None: unreadable (hidden by the OS, another user's, or not determinable)
+    env: object      # its entries, `NAME=value`; () or None: unreadable (hidden by the OS, another user's)
     start: object    # epoch seconds the process started, else None
 
 
@@ -62,25 +61,14 @@ def run_id(unit, started_ns) -> str:
     return f"{unit}@{started_ns}"
 
 
-def _tag(rid):
-    return re.compile(r"(?:^|\s)" + re.escape(f"{ENV}={rid}") + r"(?=\s|$)")
-
-
 def carries(env, rid) -> bool:
     """`env` (a Proc.env) holds ORCHE_RUN_ID=<rid> exactly."""
-    if not rid or not env:
-        return False
-    if isinstance(env, tuple):
-        return f"{ENV}={rid}" in env
-    return _tag(rid).search(env) is not None
+    return bool(rid) and f"{ENV}={rid}" in (env or ())
 
 
 def value(env, name):
     """What `env` (a Proc.env) gives the variable `name`; None when it is unset or the environment unreadable."""
-    if isinstance(env, tuple):
-        return next((e[len(name) + 1:] for e in env if e.startswith(f"{name}=")), None)
-    found = re.search(r"(?:^|\s)" + re.escape(name) + r"=(\S*)", env or "")
-    return found[1] if found else None
+    return next((e[len(name) + 1:] for e in env or () if e.startswith(f"{name}=")), None)
 
 
 def budget(deadline) -> float:
@@ -107,6 +95,53 @@ def _ps(argv, deadline):
     if res.code == TIMED_OUT and timeout < PS_TIMEOUT_S:
         raise NoTime
     return None
+
+
+def _within(deadline, read):
+    """What `read()` returns, by the rules of one `ps` (_ps): None when it breaks or outlasts a full PS_TIMEOUT_S,
+    NoTime when the deadline left no time to start it or its shorter timeout ran out."""
+    left = budget(deadline)
+    if left <= 0:
+        raise NoTime
+    timeout = min(PS_TIMEOUT_S, left)
+    box = []
+
+    def run():
+        try:
+            box.append(read())
+        except Exception:  # noqa: BLE001 - a read that breaks is no table, like a failed `ps`
+            box.append(None)
+    reader = threading.Thread(target=run, daemon=True)
+    reader.start()
+    reader.join(timeout)
+    if reader.is_alive():
+        if timeout < PS_TIMEOUT_S:
+            raise NoTime
+        return None
+    return box[0]
+
+
+def _environment(block) -> tuple:
+    """The environment in a KERN_PROCARGS2 block: the number of arguments, the program's path, the arguments and the
+    environment, each ended by a NUL. Empty entries are the gap that a new title left where the arguments were. ():
+    macOS hides it (its own programs)."""
+    count = int.from_bytes(block[:4], sys.byteorder)
+    words = block[4:].partition(b"\0")[2].lstrip(b"\0").split(b"\0")
+    return tuple(w.decode(errors="replace") for w in words[count:] if w)
+
+
+def _kernel(pids) -> dict:
+    """{pid: its environment} in macOS's kernel, without the pids it says nothing about (another user's, gone)."""
+    import ctypes
+    sysctl, size_t = ctypes.CDLL(None).sysctl, ctypes.c_size_t
+    sysctl.argtypes = (ctypes.POINTER(ctypes.c_int), ctypes.c_uint, ctypes.c_void_p, ctypes.POINTER(size_t),
+                       ctypes.c_void_p, size_t)
+    block, out = ctypes.create_string_buffer(os.sysconf("SC_ARG_MAX")), {}
+    for pid in pids:
+        size = size_t(len(block))
+        if sysctl((ctypes.c_int * 3)(*KERN_PROCARGS2, pid), 3, block, ctypes.byref(size), None, 0) == 0:
+            out[pid] = _environment(ctypes.string_at(block, size.value))
+    return out
 
 
 def _etime(text):
@@ -151,16 +186,13 @@ def _unique(pairs) -> dict:
 
 
 def _table_ps(deadline):
-    """[Proc] from `ps -axww` + `ps -axwwE`, else None (either failed); NoTime (see _ps)."""
-    args_out = _ps(ARGS_PS, deadline)
-    if args_out is None:
-        return None
-    env_out = _ps(ENV_PS, deadline)
-    if env_out is None:
+    """[Proc] from `ps -axww` and _kernel, else None (either failed); NoTime (see _ps)."""
+    out = _ps(ARGS_PS, deadline)
+    if out is None:
         return None
     now = time.time()
     rows = []
-    for line in args_out.splitlines():
+    for line in out.splitlines():
         parts = line.split(None, 4)
         if len(parts) < 4:
             continue
@@ -171,21 +203,11 @@ def _table_ps(deadline):
         elapsed = _etime(parts[3])
         rows.append((pid, (ppid, pgid, parts[4] if len(parts) == 5 else "",
                            None if elapsed is None else _etime_start(now, elapsed))))
-    lines = []
-    for line in env_out.splitlines():
-        parts = line.split(None, 1)
-        try:
-            lines.append((int(parts[0]), parts[1] if len(parts) == 2 else ""))
-        except (IndexError, ValueError):
-            continue
-    envs = _unique(lines)
-    out = []
-    for pid, (ppid, pgid, args, start) in _unique(rows).items():
-        line, env = envs.get(pid), None
-        if line is not None and line.startswith(args) and (len(line) == len(args) or line[len(args)].isspace()):
-            env = line[len(args):].strip()
-        out.append(Proc(pid, ppid, pgid, args, env, start))
-    return out
+    rows = _unique(rows)
+    envs = _within(deadline, lambda: _kernel(rows))
+    if envs is None:
+        return None
+    return [Proc(pid, ppid, pgid, args, envs.get(pid), start) for pid, (ppid, pgid, args, start) in rows.items()]
 
 
 def _boot(root):
@@ -200,28 +222,8 @@ def _boot(root):
 
 
 def _table_proc(deadline, root=PROC):
-    """[Proc] from /proc (Linux), else None (unlistable, or the walk outlasted a full
-    PS_TIMEOUT_S); NoTime when the deadline left no time to start it or its shorter timeout ran out
-    (the same rules as _ps)."""
-    left = budget(deadline)
-    if left <= 0:
-        raise NoTime
-    timeout = min(PS_TIMEOUT_S, left)
-    box = []
-
-    def walk():
-        try:
-            box.append(_walk_proc(root))
-        except Exception:  # noqa: BLE001 - a walk that breaks is no table, like a failed `ps`
-            box.append(None)
-    walker = threading.Thread(target=walk, daemon=True)
-    walker.start()
-    walker.join(timeout)
-    if walker.is_alive():
-        if timeout < PS_TIMEOUT_S:
-            raise NoTime
-        return None
-    return box[0]
+    """[Proc] from /proc (Linux), else None: unlistable, or the walk outlasted a full PS_TIMEOUT_S; NoTime: _within."""
+    return _within(deadline, lambda: _walk_proc(root))
 
 
 def _walk_proc(root):

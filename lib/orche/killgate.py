@@ -12,8 +12,8 @@ shell included; a commit message, a search pattern or a file being written never
 - `pkill`, by `pgrep` with the same words (one program on macOS, so its reading of the options is the real one);
   `killall` and `pidof`, by the names in the process table; `fuser -k` and `kill-port`, by `fuser` and `lsof`;
 - `kill` that a lookup's output reaches (`pgrep`, `pidof`, `lsof`, `fuser`), by `$(…)`, `<(…)`, a pipe or the
-  variables it names (_fed). Pids read off a process list (`ps`, `top`, `ss`, `netstat`) are refused: `pkill -f` says
-  the same in a form that can be checked;
+  variables it names (_fed). Pids read off a process list (`ps`, `top`, `ss`, `netstat`) are refused: `pkill -f`, or
+  the pids by number after a look at the list, says the same in a form that can be checked;
 - `kill … -1`, every program of the user: refused;
 - `kill <pid>`: passes, the session names one program it knows, unless that is Orca, Orche or an agent's Claude or
   Codex that this session did not start, or its tag says that another session or run started it (_anothers);
@@ -21,7 +21,8 @@ shell included; a commit message, a search pattern or a file being written never
   `taskkill /IM` and `Stop-Process -Name`, which end Windows programs nobody can look up from here.
 Signal 0 ends nothing and passes. A plain assignment in the same command is read (`P="cart"; pkill -f "$P"`), as are
 $USER, $LOGNAME, $HOME, $UID, $PWD and what prints them (`$(pwd)`, `$(whoami)`, `$(id -u)`); a pattern or port nobody
-can read is refused, except beside `-P`, `-g` or `-F` (a parent, a group or a pid file: the shell's own).
+can read is refused, except beside `-P`, `-g` or `-F` (a parent, a group or a pid file: the shell's own) and in
+`lsof -p $P` (_about_one).
 
 Its own programs (_kin): of a run, those that carry its ORCHE_RUN_ID; of a window, those its claude started and
 those that carry its session's name, but no run it dispatched and nothing of Orca, Orche or an agent. Of both, all
@@ -57,8 +58,9 @@ UNSURE = ("[orche] not run: Orche could not tell which programs this would end. 
 BUSY = "[orche] not run: the machine was too busy to say which programs this would end. Run it once more."
 WINDOWS_NAME = ("[orche] not run: this ends Windows programs by name, and nobody can look up from here whose they are. "
                 "End one by its pid (`taskkill /PID <pid> /F`).")
-LISTED = ("[orche] not run: pids read off a process list cannot be checked. `pkill -f '<pattern>'` can, with "
-          "the options before the pattern; so can `lsof -ti tcp:<port> -sTCP:LISTEN | xargs kill`.")
+LISTED = ("[orche] not run: pids read off a process list cannot be checked. Run the list alone, then name the ones "
+          "you mean: `kill <pid> <pid>`. `pkill -f '<pattern>'`, with the options before the pattern, and `lsof -ti "
+          "tcp:<port> -sTCP:LISTEN | xargs kill` can be checked.")
 APP = ("[orche] not run: pid {pid} is Orca, Orche or an agent that this session did not start, and other work "
        "depends on it. To stop a unit, Main sends `STOP <unit> <reason>` with orche dispatch.")
 ALL = ("[orche] not run: `kill … -1` ends every program of this user, all other sessions included. Name the "
@@ -364,6 +366,20 @@ def _named(rest, rows):
     return None if known is None else known | {p.pid for p in rows if any(w.search(p.args) for w in want)}
 
 
+def _about_one(rest) -> bool:
+    """`lsof -p $P`: a question about a program the session's own words name, so no other comes of it. What else picks
+    programs there (a port, a file, `-d cwd`) counts beside it, unless `-a` asks for both."""
+    for i, w in enumerate(rest):
+        asks = re.fullmatch(r"-[abClnOPRtVw]*p(.*)", w)
+        if asks:
+            asked, more = ([asks[1]], rest[i + 1:]) if asks[1] else (rest[i + 1:i + 2], rest[i + 2:])
+            more = rest[:i] + more
+            both = any(re.match(r"-[bClnOPRtVw]*a", x) for x in rest)
+            return _unread(asked) and not _unread(more) and (
+                both or all(re.match(r"-(?:F|[bClnOPRtVw]+$)", x) for x in more))
+    return False
+
+
 def _hits(args, rows, listening):
     """The pids that `args`, a lookup or what ends by name, pattern or port, stands for; None: cannot tell."""
     name, rest = _name(args), args[1:]
@@ -373,7 +389,7 @@ def _hits(args, rows, listening):
         rest = _as_pgrep(rest)
         if rest is None:
             return None
-    if name in ("pkill", "pgrep") and _of_the_shell(rest):
+    if (name in ("pkill", "pgrep") and _of_the_shell(rest)) or (name == "lsof" and _about_one(rest)):
         return set()
     if name not in ("pkill", "pgrep"):      # in a pattern, braces are its own
         rest = [v for w in rest for v in _spread(w)]
