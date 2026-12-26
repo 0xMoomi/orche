@@ -30,7 +30,7 @@ Bash, in this order:
      TEXT rules in `code_denied` (`\r\n` and a bare `\r` read as a newline first, as Python does;
      then Python comments, whole-line and trailing, stripped with `tokenize`; code that does not
      tokenize is checked unstripped);
-   - shells (`sh -c`, `bash -c`, a heredoc or text piped into a shell, `eval`, `watch`, `script
+   - shells (`sh -c`, `bash -c`, a heredoc or text piped into a shell, `eval`, `trap`, `watch`, `script
      -c`, `flock -c`, `env -S`) have their string re-scanned as a command.
 4. Fail closed: nesting past the scanner's or this module's depth, a RecursionError or any other
    exception while scanning text that passed the prefilter refuses with TOO_COMPLEX.
@@ -68,7 +68,6 @@ SECURITY_SECRET_FLAGS = {"find-generic-password": "wg", "find-internet-password"
 SECURITY_ARG_OPTS = "acCdDGjlprPst"  # getopt letters of those subcommands that take a value
 SECURITY_GLOBAL_ARG_OPTS = "p"
 STDIN_FLAGS = (("--jev-key-stdin", ()), ("--key-stdin", ("jev", "setup")), ("--stdin", ("jev", "key", "set")))
-SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
 PYTHON = re.compile(r"^python[0-9.]*$")
 INTERPRETERS = re.compile(r"^(?:python[0-9.]*|perl[0-9.]*|ruby[0-9.]*|node|nodejs|php[0-9.]*|osascript|"
                           r"[gmn]?awk)$")
@@ -331,16 +330,7 @@ def _commands_denied(text, depth):
         if INTERPRETERS.match(name) and any(code_denied(c, python=bool(PYTHON.match(name)))
                                             for c in cmdscan.interpreter_code(name, args, cmd)):
             return True
-        inner = []
-        if name in SHELLS:
-            inner = [args[i + 1] for i, a in enumerate(args[:-1])
-                     if a.startswith("-") and not a.startswith("--") and "c" in a]
-            inner += cmd.stdin
-            if cmd.pipe_in is not None and not inner:
-                inner.append(cmd.pipe_in.text())
-        elif name == "eval":
-            inner = [" ".join(args[1:])]
-        for c in inner:
+        for c in cmdscan.shell_code(name, args, cmd):
             if _commands_denied(c, depth + 1):
                 return True
     return False

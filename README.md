@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.27.0** (2026-12-26): A worker can no longer close your windows or another project's server by mistake: a command that ends programs is checked before it runs. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.27.0)
 - **0.26.4** (2026-12-24): A window on a busy machine keeps taking its reports at once: Orche gives it 15 s to wake, not 5. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.4)
 - **0.26.3** (2026-12-24): A window that ran `cd` still hears Orche: Main takes a report at once instead of waiting for a typed line. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.3)
-- **0.26.2** (2026-12-24): A Main that stops halfway through a turn while you are away is sent back once, to finish and to write its report. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.26.2)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).
@@ -26,6 +26,7 @@ Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGE
 - **One report per request.** While work runs, Main adds one status line per step and asks a decision only once. When the last piece has ended you get one final report that stands on its own: the result, each piece of work with its PR, what failed, what you need to decide. Say "the last report again" to get it again.
 - **Come back and read one message.** Main's newest reply covers everything you have not seen yet: what finished while you were away, what failed, what waits for you, what still runs, and an answer you may have missed. You do not scroll up. Something counts as seen once you type in Main or open its workspace in Orca.
 - **No typing into your panes.** Orche wakes a pane through a file that the pane's own hook watches, so text you left in the input box is never touched, and a busy pane gets new reports at its next tool step.
+- **Nothing of yours gets closed by mistake.** A command that ends programs by name, pattern or port (`pkill`, `killall`, `kill $(lsof …)`) is checked before a worker, a division or Main runs it. If it would also end something that session did not start, such as another project's server or your Orca windows, it does not run.
 - **The CEO Staff**, one per project, opens by default in its own workspace under that project's Main, with `STAFF` at the start of its status line. It knows what you said to that Main and what it answered, and answers everyday questions. Ask it for a small task (a look-up, a draft, a status check): it says the task is handed over, and the result arrives in the Staff window by itself. Work only Main can do (a code change, a division, a merge) goes to Main through Staff, and Main's answer comes back to Staff, so you never carry messages between windows. Staff itself changes nothing in your project; the work only Main can do still runs in Main's window, quietly (no alert, no unread mark).
 - **The heartbeat**, a LaunchAgent pass every 5 minutes that makes no model call itself, reopens closed panes (also a Main that Orca reopened without Orche), re-delivers stuck briefs, notices a worker that has gone silent, rings reminders and keeps the merge queue moving.
 - **The daily brief.** Once a day, after quiet hours, Main opens with what landed, what failed, what has waited for you and for how long, and yesterday's spend. If you have more than that to catch up on, it is part of the same one report. A quiet project gets none.

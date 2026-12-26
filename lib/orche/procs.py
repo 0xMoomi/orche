@@ -75,6 +75,14 @@ def carries(env, rid) -> bool:
     return _tag(rid).search(env) is not None
 
 
+def value(env, name):
+    """What `env` (a Proc.env) gives the variable `name`; None when it is unset or the environment unreadable."""
+    if isinstance(env, tuple):
+        return next((e[len(name) + 1:] for e in env if e.startswith(f"{name}=")), None)
+    found = re.search(r"(?:^|\s)" + re.escape(name) + r"=(\S*)", env or "")
+    return found[1] if found else None
+
+
 def budget(deadline) -> float:
     return deadline - time.monotonic() - MARGIN_S
 
@@ -289,6 +297,16 @@ def descendants(rows, pid) -> set:
     return found
 
 
+def family(rows, roots) -> set:
+    """The pids `roots` with their descendants and the members of the groups they lead, in a process table."""
+    found, grew = set(roots), True
+    while grew:
+        more = {p.pid for p in rows if p.pid not in found and (p.ppid in found or p.pgid in found)}
+        found |= more
+        grew = bool(more)
+    return found
+
+
 def _started_s(claude):
     ns = claude.get("started_ns")
     if isinstance(ns, int) and not isinstance(ns, bool) and ns > 0:
@@ -317,12 +335,8 @@ def _find(rid, deadline, claude=None):
     rows = _table(deadline)
     if rows is None:
         return None
-    found = {p.pid for p in rows if carries(p.env, rid) or (claude is not None and _is_claude(p, claude))}
-    grew = True
-    while grew:
-        more = {p.pid for p in rows if p.pid not in found and (p.ppid in found or p.pgid in found)}
-        found |= more
-        grew = bool(more)
+    found = family(rows, {p.pid for p in rows
+                          if carries(p.env, rid) or (claude is not None and _is_claude(p, claude))})
     return found - {0, 1, os.getpid(), os.getppid()}
 
 

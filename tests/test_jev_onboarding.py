@@ -1123,3 +1123,45 @@ class CmdScanTest(support.TempHomeCase):
         self.assertEqual(git.redirects, ["/dev/null"])  # `2>`: the fd is not a word
         self.assertEqual(cmdscan.argv(git)[:2], ["git", "commit"])
         self.assertEqual(cmdscan.argv(cmdscan.scan("sudo -u me env A=1 security x")[0]), ["security", "x"])
+
+    def test_what_takes_the_output_of_a_substitution(self):
+        """`inside` is the command that takes it: `$(…)`, backticks and `<(…)`; None at the top."""
+        for taker, text in (("kill", "kill $(pgrep x)"), ("kill", "kill `pgrep x`"), ("kill", 'kill "$(pgrep x)"'),
+                            ("kill", "kill <(pgrep x)"), ("kill", "kill < <(pgrep x)"), ("cat", "kill $(cat <(pgrep x))"),
+                            ("kill", "kill $(pgrep x | sort)"), ("mapfile", "mapfile -t P < <(pgrep x)")):
+            by = {c.words[0]: c for c in cmdscan.scan(text)}
+            self.assertIs(by["pgrep"].inside, by[taker], text)
+        for text in ("pgrep x | kill", "echo 1 > >(pgrep x)", "echo 1 | tee >(pgrep x)"):       # those read
+            self.assertIsNone(next(c for c in cmdscan.scan(text) if c.words[:1] == ["pgrep"]).inside, text)
+        diff = next(c for c in cmdscan.scan("diff <(sort a) <(sort b) > out") if c.words[0] == "diff")
+        self.assertEqual((diff.words, diff.redirects, diff.inputs), (["diff", "", ""], ["out"], []))
+
+    def test_a_heredoc_inside_a_substitution(self):
+        """Its text opens and closes nothing: the command after it is still seen, and `$(…)` ends where it ends."""
+        body = "fix: don't (yet) `x"
+        for start, end in (("<<'EOF'", "EOF"), ('<<"EOF"', "EOF"), ("<<-'END-1'", "\tEND-1")):
+            text = f"git commit -m \"$(cat {start} | tr a b\n{body}\n{end}\n)\" -q && ls (x)"
+            cmds = {c.words[0]: c for c in cmdscan.scan(text)}
+            self.assertEqual((cmds["git"].words, cmds["cat"].stdin), (["git", "commit", "-m", "", "-q"], [body]), text)
+            self.assertIn("ls", cmds)
+            self.assertIs(cmds["cat"].inside, cmds["git"])
+        self.assertEqual([c.words for c in cmdscan.scan("echo $((1 << 2)) $(cat <<< a) b\nls")][-3:],
+                         [["cat"], ["echo", "", "", "b"], ["ls"]])
+
+    def test_an_unquoted_heredoc_runs_its_substitutions(self):
+        cmds = cmdscan.scan("cat <<EOF > out\na $(id -u) `date` it's \\$(no) \\`no\\`\nEOF\nls")
+        self.assertEqual([c.words for c in cmds], [["cat"], ["id", "-u"], ["date"], ["ls"]])
+        self.assertIs(cmds[1].inside, cmds[0])
+        self.assertEqual([c.words for c in cmdscan.scan("cat <<'EOF'\n$(id -u) `date`\nEOF\nls")], [["cat"], ["ls"]])
+
+    def test_a_function_and_a_look_for_a_command(self):
+        cmds = cmdscan.scan("stop () { ls; }; function go { ls; }; echo 'no()'; (ls)")
+        self.assertEqual([c.defines for c in cmds if c.defines], ["stop", "go"])
+        self.assertEqual(cmdscan.argv(cmdscan.scan("command -v security x")[0]), ["command", "-v", "security", "x"])
+        self.assertEqual(cmdscan.argv(cmdscan.scan("command -p security x")[0]), ["security", "x"])
+
+    def test_a_function_written_with_the_keyword(self):
+        self.assertEqual(cmdscan.argv(cmdscan.scan("A+=1 security x")[0]), ["security", "x"])
+        for text in ("function f { security x; }", "function f() { security x; }", "f() { security x; }",
+                     "function f\n{\nsecurity x\n}"):
+            self.assertIn(["security", "x"], [cmdscan.argv(c) for c in cmdscan.scan(text)], text)

@@ -3,18 +3,21 @@
 `scan(text)` returns `Command`s in order. A command's `words` are its words with quotes removed (a
 quoted string stays ONE word, so `git commit -m "… security …"` is one argument of `git`, never a
 command). Commands start at the beginning of the text and after `;`, `&`, `|`, `&&`, `||`, a
-newline (`\r\n` and a lone `\r` count as one, see `newlines`), `(` and `)`; the insides of `$( … )` and `` `…` `` are scanned as commands of their own,
-also inside double quotes (the shell runs them there too). `$'…'` (ANSI-C quoting) is decoded.
+newline (`\r\n` and a lone `\r` count as one, see `newlines`), `(` and `)`; the insides of `$( … )`, `` `…` ``,
+`<( … )` and `>( … )` are scanned as commands of their own, the first two also inside double quotes (the shell runs
+them there too); `Command.inside` is the command that takes their output. `$'…'` (ANSI-C quoting) is decoded.
 
 Not words: redirection operators and their targets (`Command.redirects`; `<` targets also in
 `Command.inputs`), heredoc bodies (`<<TAG`, `<<-TAG`, `<<'TAG'`) and here-strings (`<<< word`), both
-in `Command.stdin`, and comments (`#` at the start of a word, to the end of the line). A command
-after a single `|` has `pipe_in`: the command whose output it reads.
+in `Command.stdin` (what an unquoted heredoc's `$( … )` runs is scanned as well), and comments (`#` at the
+start of a word, to the end of the line). A command after a single `|` has `pipe_in`: the command whose output it
+reads. The name in `name() { …` and `function name { …` is a command with `defines`.
 
 Nesting deeper than MAX_DEPTH raises TooDeep: the caller must treat the text as unreadable.
 
 `search_parts(tool, args)` splits a search tool's argv tail (SEARCHERS) into patterns, paths and globs;
-`interpreter_code(name, args, cmd)` returns the code an interpreter command runs.
+`interpreter_code(name, args, cmd)` returns the code an interpreter command runs, `shell_code(name, args,
+cmd)` the command strings that a shell, `eval` or `trap` runs.
 
 `argv(command)` drops leading keywords, assignments and wrappers (`sudo`, `timeout 5`, `env -i`,
 `/usr/bin/time`, …, matched by basename) and returns the real command; a wrapper that runs a
@@ -30,7 +33,8 @@ MAX_DEPTH = 8
 SEPARATORS = ";&|()\n"
 WORD_END = " \t" + SEPARATORS + "<>"
 KEYWORDS = ("!", "{", "}", "if", "then", "elif", "else", "do", "while", "until", "coproc")
-ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
+FUNCTION = re.compile(r"\([ \t]*\)")
 
 # wrapper -> (short options taking a value, long options taking a value, positionals before the
 # command, the option whose value is a shell command string or None)
@@ -72,6 +76,8 @@ class Command:
         self.inputs = []     # input redirection targets (`< file`)
         self.stdin = []      # heredoc bodies and here-strings fed to the command
         self.pipe_in = None  # the Command piped into this one (`a | b`: b.pipe_in is a)
+        self.inside = None   # the Command that takes this one's output (`b $(a)`: a.inside is b)
+        self.defines = None  # the function whose definition starts here
 
     def text(self) -> str:
         """Arguments and stdin as text: roughly what `echo …`, `printf …` or `cat <<EOF` hands a pipe."""
@@ -81,10 +87,47 @@ class Command:
         return f"Command({self.words!r}, redirects={self.redirects!r}, stdin={self.stdin!r})"
 
 
+def _heredoc_tag(text, i):
+    """(tag, strip tabs, quoted, next index) of the heredoc whose `<<` ends at `i`."""
+    n, strip_tabs, tag = len(text), text[i:i + 1] == "-", []
+    i += 1 if strip_tabs else 0
+    while i < n and text[i] in " \t":
+        i += 1
+    start = i
+    while i < n and text[i] not in WORD_END:
+        c = text[i]
+        if c in "'\"":
+            j = text.find(c, i + 1)
+            j = n if j < 0 else j
+            tag.append(text[i + 1:j])
+            i = j + 1
+            continue
+        if c == "\\":
+            i += 1
+            continue
+        tag.append(c)
+        i += 1
+    return "".join(tag), strip_tabs, any(q in text[start:i] for q in "'\"\\"), i
+
+
+def _heredoc_body(text, i, tag, strip_tabs):
+    """(body, next index) of the heredoc whose first line starts at `i`."""
+    body, n = [], len(text)
+    while i < n:
+        j = text.find("\n", i)
+        j = n if j < 0 else j
+        line = text[i:j]
+        i = j + 1
+        if (line.lstrip("\t") if strip_tabs else line) == tag:
+            break
+        body.append(line)
+    return "\n".join(body), i
+
+
 def _match_close(text, i, close):
-    """Index of the `close` char that ends the construct starting at `i` (quotes and nested
-    parentheses skipped), or len(text). Iterative: deep nesting cannot overflow the stack."""
-    stack, n = [close], len(text)
+    """Index of the `close` char that ends the construct starting at `i` (quotes, nested parentheses and heredoc
+    bodies skipped), or len(text). Iterative: deep nesting cannot overflow the stack."""
+    stack, n, docs = [close], len(text), []
     while i < n:
         c, want = text[i], stack[-1]
         if c == "\\":
@@ -99,6 +142,19 @@ def _match_close(text, i, close):
             if c == "'":
                 j = text.find("'", i + 1)
                 i = n if j < 0 else j + 1
+                continue
+            if text.startswith("<<", i):
+                if text.startswith("<<<", i):
+                    i += 3
+                    continue
+                tag, strip_tabs, _quoted, i = _heredoc_tag(text, i + 2)
+                docs.append((tag, strip_tabs))
+                continue
+            if c == "\n" and docs:      # their text opens and closes nothing
+                i += 1
+                for tag, strip_tabs in docs:
+                    _body, i = _heredoc_body(text, i, tag, strip_tabs)
+                docs = []
                 continue
             if c == '"':
                 stack.append('"')
@@ -137,7 +193,7 @@ class _Scanner:
         self.cur = Command()
         self.word = None          # list of chars of the word being read, None between words
         self.target = None        # "redirect", "input" or "stdin": the next word is an operand
-        self.heredocs = []        # (tag, strip_tabs, command) waiting for the next newline
+        self.heredocs = []        # (tag, strip_tabs, quoted, command) waiting for the next newline
         self.pipe = None          # the command a `|` just ended
 
     # ---- words and commands ----
@@ -159,15 +215,21 @@ class _Scanner:
         self.end_word()
         self.target = None
         done = self.cur
+        if done.words[:1] == ["function"]:
+            done.defines = "".join(done.words[1:2])
         if done.words or done.redirects or done.stdin:
             self.commands.append(done)
         self.cur = Command()
         self.cur.pipe_in = done if piped else None
 
-    def nested(self, inner):
+    def nested(self, inner, taker):
+        """Scan `inner`, whose output the command `taker` takes."""
         if self.depth + 1 > MAX_DEPTH:
             raise TooDeep()
-        self.commands.extend(scan(inner, self.depth + 1))
+        found = scan(inner, self.depth + 1)
+        for command in found:
+            command.inside = command.inside or taker
+        self.commands.extend(found)
 
     def add(self, s):
         if self.word is None:
@@ -177,44 +239,30 @@ class _Scanner:
     # ---- the pieces ----
     def heredoc_bodies(self, i):
         """Consume the heredoc bodies that follow the newline at `i`; returns the next index."""
-        text, n = self.text, len(self.text)
         i += 1
-        for tag, strip_tabs, owner in self.heredocs:
-            body = []
-            while i < n:
-                j = text.find("\n", i)
-                j = n if j < 0 else j
-                line = text[i:j]
-                i = j + 1
-                if (line.lstrip("\t") if strip_tabs else line) == tag:
-                    break
-                body.append(line)
-            owner.stdin.append("\n".join(body))
+        for tag, strip_tabs, quoted, owner in self.heredocs:
+            body, i = _heredoc_body(self.text, i, tag, strip_tabs)
+            owner.stdin.append(body)
+            if not quoted:
+                self.substitutions(body, owner)
         self.heredocs = []
         return i
 
+    def substitutions(self, body, owner):
+        """Scan what the `$( … )` and backticks in an unquoted heredoc's body run."""
+        i = 0
+        while i < len(body):
+            opens = 2 if body.startswith("$(", i) else 1 if body[i] == "`" else 0
+            if opens:
+                j = _match_close(body, i + opens, ")" if opens == 2 else "`")
+                self.nested(body[i + opens:j], owner)
+                i = j
+            i += 2 if body[i:i + 1] == "\\" else 1
+
     def heredoc_tag(self, i):
         """Read the tag after `<<` / `<<-` at `i`; returns the next index."""
-        text, n = self.text, len(self.text)
-        strip_tabs = text[i:i + 1] == "-"
-        i += 1 if strip_tabs else 0
-        while i < n and text[i] in " \t":
-            i += 1
-        tag = []
-        while i < n and text[i] not in WORD_END:
-            c = text[i]
-            if c in "'\"":
-                j = text.find(c, i + 1)
-                j = n if j < 0 else j
-                tag.append(text[i + 1:j])
-                i = j + 1
-                continue
-            if c == "\\":
-                i += 1
-                continue
-            tag.append(c)
-            i += 1
-        self.heredocs.append(("".join(tag), strip_tabs, self.cur))
+        tag, strip_tabs, quoted, i = _heredoc_tag(self.text, i)
+        self.heredocs.append((tag, strip_tabs, quoted, self.cur))
         return i
 
     def redirect(self, i):
@@ -257,6 +305,11 @@ class _Scanner:
                 i = n if j < 0 else j
             elif c == "&" and text[i + 1:i + 2] == ">":
                 i = self.redirect(i)
+            elif c in "<>" and text[i + 1:i + 2] == "(":
+                j = _match_close(text, i + 2, ")")
+                self.nested(text[i + 2:j], self.cur if c == "<" else None)      # `>(…)` reads what this one writes
+                self.add("")
+                i = j + 1
             elif c in "<>":
                 i = self.redirect(i)
             elif c == "|":
@@ -266,6 +319,11 @@ class _Scanner:
                 else:
                     self.end_command(piped=True)
                     i += 2 if text[i + 1:i + 2] == "&" else 1
+            elif c == "(" and (self.word or self.cur.words) and FUNCTION.match(text, i):
+                self.end_word()
+                self.cur.defines = self.cur.words[-1]
+                self.end_command()
+                i = FUNCTION.match(text, i).end()
             elif c in SEPARATORS:
                 self.end_command()
                 i += 1
@@ -284,12 +342,12 @@ class _Scanner:
                 i = self.double_quoted(i + 1)
             elif c == "$" and text[i + 1:i + 2] == "(":
                 j = _match_close(text, i + 2, ")")
-                self.nested(text[i + 2:j])
+                self.nested(text[i + 2:j], self.cur)
                 self.add("")
                 i = j + 1
             elif c == "`":
                 j = _match_close(text, i + 1, "`")
-                self.nested(text[i + 1:j])
+                self.nested(text[i + 1:j], self.cur)
                 self.add("")
                 i = j + 1
             else:
@@ -313,12 +371,12 @@ class _Scanner:
                 continue
             if c == "$" and text[i + 1:i + 2] == "(":
                 j = _match_close(text, i + 2, ")")
-                self.nested(text[i + 2:j])
+                self.nested(text[i + 2:j], self.cur)
                 i = j + 1
                 continue
             if c == "`":
                 j = _match_close(text, i + 1, "`")
-                self.nested(text[i + 1:j])
+                self.nested(text[i + 1:j], self.cur)
                 i = j + 1
                 continue
             self.add(c)
@@ -372,6 +430,7 @@ def _skip_options(words, i, short_values, long_values, string_opt):
     return i, command
 
 
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
 CODE_OPTS = ("-c", "-e", "-E", "-r", "-l", "-p", "--eval", "--print")
 SEARCHERS = {"rg": "efgtTmABCjMrE", "grep": "efmABCdD", "egrep": "efmABCdD", "fgrep": "efmABCdD",
              "ag": "GgmABC", "ack": "mABC", "git-grep": "efmABC"}
@@ -390,6 +449,22 @@ def interpreter_code(name, args, cmd):
         code += rest[:1]
     code += cmd.stdin
     if cmd.pipe_in is not None:
+        code.append(cmd.pipe_in.text())
+    return code
+
+
+def shell_code(name, args, cmd):
+    """The command strings a shell runs (`-c`, a heredoc, a here-string or text piped into it), or those of
+    `eval` and `trap`; [] for any other command."""
+    if name == "eval":
+        return [" ".join(args[1:])]
+    if name == "trap":
+        return args[1:2]
+    if name not in SHELLS:
+        return []
+    code = [args[i + 1] for i, a in enumerate(args[:-1]) if a.startswith("-") and not a.startswith("--") and "c" in a]
+    code += cmd.stdin
+    if cmd.pipe_in is not None and not code:
         code.append(cmd.pipe_in.text())
     return code
 
@@ -451,8 +526,11 @@ def argv(command):
         if w in KEYWORDS or ASSIGNMENT.match(w):
             i += 1
             continue
+        if w == "function":     # `function f { …`: a name, then the body
+            i += 2
+            continue
         spec = WRAPPERS.get(name)
-        if spec is None:
+        if spec is None or (name == "command" and words[i + 1:i + 2] in (["-v"], ["-V"])):      # only tells what it is
             break
         short_values, long_values, positionals, string_opt = spec
         i, cmd_string = _skip_options(words, i + 1, short_values, long_values, string_opt)

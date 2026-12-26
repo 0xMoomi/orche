@@ -24,8 +24,11 @@ A fifth rule keeps the CEO Staff read-only: for ORCHE_SESSION `staff-<project>` 
 `orche dispatch`, a queue action, an HR change, `git commit|push` or `gh pr merge|create` is refused
 (`lib/orche/staff.py`; the scope gate refuses its file edits).
 
+A sixth rule keeps every program that an Orche session did not start alive: a command that would end one, by
+name, pattern, port or all at once, is refused, and so is one that stops the machine (`lib/orche/killgate.py`).
+
 Denies only on a positive match; prints nothing otherwise (no auto-allow). Internal error -> allow +
-log, except that both rule sets refuse a command they cannot finish checking ("too complex").
+log, except that the secret rules ("too complex") and the kill gate refuse a command they cannot finish checking.
 """
 import json
 import os
@@ -40,7 +43,7 @@ from orche import pyguard  # noqa: E402  (before any other orche module)
 # is logged but the gate keeps denying positive matches (stronger than allowing everything).
 pyguard.check_hook("env_read_gate")
 
-from orche import envgate, jevgate, staff  # noqa: E402  (stdlib only, old-interpreter safe like this file)
+from orche import envgate, jevgate, killgate, staff  # noqa: E402  (stdlib only, old-interpreter safe like this file)
 
 REASON = envgate.REASON
 JEV_REASON = jevgate.REASON
@@ -155,7 +158,7 @@ def main():
         if reason is None:
             me = _session(payload)
             reason = (wait_reason(tool, tool_input, me) or heavy_reason(tool, tool_input, me)
-                      or staff_reason(tool, tool_input, me))
+                      or staff_reason(tool, tool_input, me) or killgate.reason(tool, tool_input, me))
         if reason is None:
             return 0
     except Exception as exc:  # noqa: BLE001 - gates allow on internal error

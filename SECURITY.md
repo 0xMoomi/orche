@@ -37,6 +37,8 @@ We aim to acknowledge reports within a week and to fix confirmed issues in the n
   secrets already in transcripts, after a backup.
 - **Never lets agents read secrets.** A PreToolUse gate denies reads of `.env*` files, environment
   dumps and direct secret-manager access; agents use `orche secret run` and know names only.
+- **Never lets a session end other programs.** The same gate refuses an Orche session a command that would
+  end a program it did not start (`pkill`, `killall`, `kill $(lsof …)`, `kill -9 -1`) or stop the machine.
 - **Never deletes untouchables.** The janitor does not touch active, paused or onboarding units,
   `.env*`, memory directories, the registry, cards, or ledger, GRAVEYARD, DECISIONS, STATUS,
   HANDOFF and CHARTER files; dirty or live checkouts are skipped. Sessions are archived, never
@@ -45,7 +47,8 @@ We aim to acknowledge reports within a week and to fix confirmed issues in the n
   lets Claude Code continue and logs the error to `ORCHE_HOME/logs/hooks.log`. The gates deny only
   on a positive match: the secret-read gate (`lib/orche/envgate.py`, `lib/orche/jevgate.py`) denies a
   read that matches a secret rule, and also denies a shell command too complex to finish checking;
-  the scope gate denies an edit outside the worktree's scope; the done gate (`lib/orche/donegate.py`,
+  the kill gate (`lib/orche/killgate.py`) denies a command that would end a program the session did not start,
+  and one whose targets it cannot tell; the scope gate denies an edit outside the worktree's scope; the done gate (`lib/orche/donegate.py`,
   in the Stop hook) keeps a Build or feature session running while its completion claim lacks a
   ledger row or a STATUS.md update. On an internal error each of them allows and logs rather than
   block your work, so they are guard rails, not a sandbox.

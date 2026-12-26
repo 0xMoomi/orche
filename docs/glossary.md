@@ -181,6 +181,10 @@ _Avoid_: status line (the runner's word), STATUS word, report status (that is th
 The checks a completion claim must pass before a session may stop, a pointer may say done, or a run is filed as done (`lib/orche/donegate.py`). There are three contexts: the Stop hook, `orche report` and the runner.
 _Avoid_: completion gate (the old name), ledger gate (the ledger row is one of its checks).
 
+**Kill gate**:
+The check of a Bash or Monitor command that would end programs, before it runs (`lib/orche/killgate.py`, in the PreToolUse hook): it passes when every program it would end was started by that session, and is refused when one was not or when nobody can tell.
+_Avoid_: sandbox (it stops accidents, not intent), sweep (that ends what a lost run left behind).
+
 **Pre-review**:
 The cross-vendor review of a gated unit's published head inside its own run, before the writer's division head sees it (`lib/orche/review/pre.py`): PASS, RETURN (reworked in the run, at most `review.rounds` times per revision) or error. A pane unit gets one round in `orche report done`.
 _Avoid_: code review (the head's), the done gate (that checks the ledger row, not the change).

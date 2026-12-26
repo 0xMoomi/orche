@@ -45,8 +45,8 @@ skipped). Refused:
   prints nothing), a string literal naming a secret path
   (`open('.env')`), or a multi-word string literal that is itself a refused command
   (`os.system('cat .env')`, `execSync('printenv')`);
-- shells (`sh -c`, `bash -c`, a heredoc or text piped into a shell, `eval`, `watch`, `script -c`,
-  `flock -c`, `env -S`) have their string re-scanned as a command.
+- shells (`sh -c`, `bash -c`, a heredoc or text piped into a shell, `eval`, `trap`, `watch`,
+  `script -c`, `flock -c`, `env -S`) have their string re-scanned as a command.
 Fail closed: nesting past the depth limit or any exception while scanning text that passed the
 prefilter refuses with TOO_COMPLEX.
 
@@ -286,16 +286,7 @@ def _commands_denied(text, depth):
         if jevgate.INTERPRETERS.match(name) and any(code_denied(c, _family(name), depth)
                                                     for c in cmdscan.interpreter_code(name, args, cmd)):
             return True
-        inner = []
-        if name in jevgate.SHELLS:
-            inner = [args[i + 1] for i, a in enumerate(args[:-1])
-                     if a.startswith("-") and not a.startswith("--") and "c" in a]
-            inner += cmd.stdin
-            if cmd.pipe_in is not None and not inner:
-                inner.append(cmd.pipe_in.text())
-        elif name == "eval":
-            inner = [" ".join(args[1:])]
-        for c in inner:
+        for c in cmdscan.shell_code(name, args, cmd):
             if _commands_denied(c, depth + 1):
                 return True
     return False

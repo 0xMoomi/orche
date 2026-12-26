@@ -17,7 +17,7 @@ T0 = dt.datetime(2026, 10, 24, 10, 0, tzinfo=dt.timezone(dt.timedelta(hours=9)))
 MIN = dt.timedelta(minutes=1)
 
 
-class DetectTest(unittest.TestCase):
+class DetectTest(support.TempHomeCase):
     def test_claude_epoch_after_a_pipe(self):
         epoch = int((T0 + dt.timedelta(hours=3)).timestamp())
         self.assertEqual(usage.detect(f"Claude AI usage limit reached|{epoch}", "claude", {}, T0, step=0),

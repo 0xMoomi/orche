@@ -1813,18 +1813,25 @@ class EnvReadGateTest(HookCase):
         def bash(command):
             return envgate.reason("Bash", {"command": command})
 
-        deny = ["set", "declare -p", "typeset -x", "sudo -u root env", "launchctl getenv FOO", "launchctl export",
+        said = "git commit -m \"$(cat <<'EOF'\n{}\nEOF\n)\""        # how Claude Code writes a commit message
+        deny = ["cat <<EOF\n$(cat .env)\nEOF", "cat <<EOF\n`cat .env`\nEOF", "function show { cat .env; }; show",
+                said.format("it's fixed (at last)") + " && cat .env", "diff <(cat .env) b",
+                "set", "declare -p", "typeset -x", "sudo -u root env", "launchctl getenv FOO", "launchctl export",
                 "cat /proc/self/environ", "strings /proc/*/environ", "cat secrets/prod.json", "cat id_rsa.pem",
                 "base64 tls.key", "cat cert.P12", "cat .e*", "cat $'\\x2eenv'", "cat -- .env", "less < .env",
                 "dd if=.env", "while read l; do :; done < .env", "xargs cat < .env", "echo $(cat .env)",
                 "echo 'cat .env' | sh", "bash <<EOF\ncat .env\nEOF", "eval 'printenv'", "rg -g '.env*' KEY",
+                "trap 'cat .env' EXIT",
                 "grep --include=.env.local -r KEY .", "grep -r KEY secrets/", "git grep KEY -- .env",
                 "perl -e 'print %ENV'", "ruby -e 'p ENV'", "php -r 'print_r(getenv());'",
                 "awk 'BEGIN{for(k in ENVIRON) print k}'", "python3 -c \"print(dict(os.environ))\"",
                 "python3 -c \"open('.env').read()\"", "python3 -c \"import os; os.system('cat .env')\"",
                 "node -e \"require('child_process').execSync('printenv')\"",
                 "python3 - <<'EOF'\nimport os\nprint(os.getenv('GITHUB_TOKEN'))  # ok\nEOF"]
-        allow = ["cp .env.example .env", "echo .env >> .gitignore", "export FOO=1", "set -e", "ls *.py", "cat *",
+        allow = [said.format("1) never run `cat .env`"), "cat <<'EOF'\n$(cat .env)\nEOF",
+                 "cat <<EOF\nnever \\$(cat .env) or \\`cat .env\\`\nEOF", "command -v env", "command -v printenv",
+                 "cp .env.example .env", "echo .env >> .gitignore", "export FOO=1", "set -e", "ls *.py", "cat *",
+                 "trap 'rm -f .env.tmp' EXIT", "trap - EXIT",
                  "cat lib/orche/secrets/__init__.md", "grep -rn secret README.md", "git log --grep '.env'",
                  "rg foo -g '*.py' secrets/", "python3 -c \"import os; print(os.environ.get('HOME'))\"",
                  "python3 -c \"import subprocess, os; subprocess.run(['ls'], env=os.environ)\"",

@@ -3,6 +3,25 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.27.0 — 2026-12-26
+
+### Added
+
+- A worker can no longer close your windows by mistake. A command that ends programs by name, pattern or port
+  (`pkill`, `killall`, `kill $(lsof …)`) is checked before it runs: Orche looks up what it would hit, and refuses it
+  when one of those programs was not started by that session. The worker is told how many others it would have ended and
+  how to end only its own, which still works as before. One wrong option order is enough on macOS: it made a worker's
+  `pkill` for its own test close every Orca window and six running jobs.
+- The same holds for `kill -9 -1`, for ending Orca, Orche, another session's Claude or another worker's program by its
+  number, and for commands that stop the whole machine (`shutdown`, `reboot`, `wsl --shutdown`). It holds for Main,
+  Staff, divisions and their workers. Your own sessions outside Orche are not held.
+
+### Fixed
+
+- The rule that keeps `.env` files and the environment out of a session missed a few shell forms: `$(…)` inside an
+  unquoted heredoc, a command after a commit message with an apostrophe or a bracket in it, and `function name { … }`.
+- The same rule no longer refuses a commit message that only mentions such a command, nor `command -v printenv`.
+
 ## 0.26.4 — 2026-12-24
 
 ### Fixed
