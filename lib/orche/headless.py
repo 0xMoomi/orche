@@ -10,7 +10,8 @@ A `Call` names a context:
   `--settings` (gates()), then, in a team repository, the team plugin's own (`Call.team`).
 - `sealed`: intake and the Liaison. `--restricted`, `--tools` derived from the allowed rules, no
   session kept.
-- `blank`: triage. No tools, no MCP config, no session kept, its own system prompt.
+- `blank`: triage and the pick of standing orders. No tools, no MCP config, no session kept, its own system prompt,
+  read from a file: one argument holds at most 128 KB on Linux.
 
 argv() and env() have no side effects: what a dry run prints is what runs. run() is the one process
 lifecycle (start, wait, kill, sweep, clean up, parse); Stop turns a SIGTERM to this process into
@@ -33,7 +34,7 @@ from . import log, paths, procs, registry, shell, util
 CONTEXTS = ("project", "sealed", "blank")
 FLAGS = ("--model", "--effort", "--output-format", "--verbose", "--setting-sources", "--permission-mode",
          "--restricted", "--tools", "--no-session-persistence", "--strict-mcp-config", "--mcp-config",
-         "--allowedTools", "--disallowedTools", "--append-system-prompt-file", "--system-prompt",
+         "--allowedTools", "--disallowedTools", "--append-system-prompt-file", "--system-prompt-file",
          "--settings", "--resume")
 # CLAUDE_CODE_* variables that carry authentication or the provider choice: every call keeps them.
 AUTH_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
@@ -46,6 +47,7 @@ PASS_ENV = ("ORCHE_HOME", "ORCHE_FAKE_ORCA", "ORCHE_SCRATCH_ROOT", "ORCHE_HOOK_B
 OWNED = ("ORCHE_", "ORCA_", "CLAUDE", "JEV_")
 _MCP_FLAG = "--mcp-config"
 FILE_FLAG = "--append-system-prompt-file"
+SYSTEM_FILE = "system.md"      # a blank call's system prompt, in its scratch directory
 CHECK_TIMEOUT_S = 10
 POLL_S, KILL_WAIT_S, SWEEP_WAIT_S = 2.0, 5, 2   # should_stop() poll; SIGTERM->SIGKILL grace; group sweep
 
@@ -61,7 +63,7 @@ class Call:
     allowed: str = ""                # --allowedTools rules; sealed: also --tools (the names before "(")
     denied: str = ""                 # --disallowedTools rules
     append_file: Path | None = None  # --append-system-prompt-file (project, sealed)
-    system: str | None = None        # --system-prompt (blank: required; others: never)
+    system: str | None = None        # --system-prompt-file, as SYSTEM_FILE (blank: required; others: never)
     env: dict = field(default_factory=dict)  # the caller's own variables, set last; never ORCHE_RUN_ID
     tag: str | None = None           # run tag (procs.run_id): ORCHE_RUN_ID, the marker, the tag sweep
     team: Path | None = None         # project: the installed team plugin, whose PreToolUse gates join Orche's
@@ -225,7 +227,7 @@ def argv(call: Call, cfg: dict) -> list:
     bypassPermissions [--resume <id>]` (a headless worker cannot answer prompts; the gates and the deny list still block); sealed `--restricted --tools
     <names>` (`--restricted` refuses bypass); blank `--setting-sources project --tools ""`. Then
     `--strict-mcp-config`, the tagged `--mcp-config`, the tool rules, `--no-session-persistence`
-    (sealed, blank), the prompt file or system prompt, and the project call's `--settings`."""
+    (sealed, blank), the prompt file or the system prompt's (SYSTEM_FILE), and the project call's `--settings`."""
     _validate(call)
     out = [cfg.get("claude_bin") or "claude", "-p", "--model", call.model]
     if call.effort is not None:
@@ -252,7 +254,7 @@ def argv(call: Call, cfg: dict) -> list:
     if call.append_file is not None:
         out += [FILE_FLAG, str(call.append_file)]
     if call.system is not None:
-        out += ["--system-prompt", call.system]
+        out += ["--system-prompt-file", SYSTEM_FILE]
     if call.context == "project":
         out += ["--settings", gates(call.team)]
     return out
@@ -314,7 +316,7 @@ def marker(tag) -> str:
 def _listed(flag, text) -> bool:
     if re.search(rf"(?<![\w-]){re.escape(flag)}(?![\w-])", text):
         return True
-    return flag == FILE_FLAG and "--append-system-prompt[-file]" in text
+    return flag.endswith("-file") and f"{flag[:-len('-file')]}[-file]" in text
 
 
 def check(cfg: dict) -> list:
@@ -696,6 +698,7 @@ def run(call: Call, stdin: str, cfg: dict, *, stop=None, should_stop=None, on_st
     try:
         if call.context == "blank":
             scratch = _scratch_dir()
+            (Path(scratch) / SYSTEM_FILE).write_text(call.system, encoding="utf-8")
         code, out, err, error, killed = spawn(cmd, call_env, scratch or call.cwd, stdin, timeout=call.timeout,
                                               blank=call.context == "blank", tag=call.tag, stop=stop,
                                               should_stop=should_stop, on_start=on_start, on_line=on_line)

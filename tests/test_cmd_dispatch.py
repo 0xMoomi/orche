@@ -24,7 +24,7 @@ class SplitBlocksTest(unittest.TestCase):
         self.assertEqual(cmd_dispatch.split_blocks(""), [])
 
 
-class CmdDispatchTest(HookCase):
+class CmdDispatchBase(HookCase):
     def orche(self, *argv, stdin="", cwd=None, **env):
         clean = {k: v for k, v in os.environ.items() if not k.startswith(("ORCA_", "ORCHE_", "CLAUDE"))}
         clean.update({"ORCHE_HOME": str(self.home), "ORCHE_FAKE_ORCA": "1",
@@ -36,6 +36,8 @@ class CmdDispatchTest(HookCase):
         path = self.home / "sessions" / "main-acme.dispatched.json"
         return json.loads(path.read_text()) if path.exists() else {}
 
+
+class CmdDispatchTest(CmdDispatchBase):
     def test_one_block(self):
         res = self.orche("dispatch", stdin=BODY)
         unit = self.only_unit()

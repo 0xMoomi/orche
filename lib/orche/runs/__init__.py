@@ -18,7 +18,8 @@ and loads `config`, `filing` and `job` only inside the functions that need them 
 runs on every render; the prompt hook reconciles on every prompt).
 
 start() is the Stop hook's `orche run <unit>`, detached (procs.spawn_detached), dated by SINCE_ENV;
-restart() is AMEND: stop(), then start() — the order is the contract. Inside a Codex sandbox
+restart() is AMEND: stop(), then start(), in this order; the new run goes on in the unit's
+conversation (resume.py). Inside a Codex sandbox
 (SANDBOX present) start() spawns nothing: defer() leaves the start to the heartbeat.
 
 execute() is `orche run <unit>` (an Outcome: exit code, RUN record, stderr lines) and preview() its
@@ -423,10 +424,13 @@ def run_id_of(path):
     return (_read(Path(path)) or {}).get("run_id")
 
 
-def update(path, **fields) -> None:
-    """Merge `fields` (e.g. child_pid, pgid) into a lock this process holds."""
+def update(path, lasts=None, **fields) -> None:
+    """Merge `fields` (e.g. child_pid, pgid) into a lock this process holds. `lasts`: the seconds the run may still take
+    from now; its `timeout_s` counts from `started`."""
     data = _read(Path(path)) or {}
     data.update(fields)
+    if lasts is not None and isinstance(data.get("started_ns"), int):
+        data["timeout_s"] = round((time.time_ns() - data["started_ns"]) / 1e9 + lasts)
     util.write_json(Path(path), data)
 
 
@@ -935,10 +939,10 @@ def drain_replaced(unit) -> None:
 
 
 def restart(proj: str, unit: str, timeout=PS_TIMEOUT_S, reg=None) -> bool:
-    """AMEND: stop() a live run of `unit`, then start() a fresh one, which waits for the stopped run's
-    slot (_try_acquire waits while the unit's live lock carries a marker). The order is the contract:
-    the marker is older than the fresh run's request time, so it stops only the old run. True when a
-    live run was stopped; the fresh run is started either way."""
+    """AMEND: stop() a live run of `unit`, then start() the next one, which waits for the stopped run's
+    slot (_try_acquire waits while the unit's live lock carries a marker) and goes on in its conversation
+    (resume.py). The order is the contract: the marker is older than the new run's request time, so it
+    stops only the old run. True when a live run was stopped; the new run is started either way."""
     stopped = stop(proj, unit, timeout=timeout, reg=reg)
     start(unit)
     return stopped

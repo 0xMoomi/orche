@@ -260,6 +260,7 @@ pwd -P > "$d/cwd.txt"
 printf '%s\\n' "$PATH" > "$d/path.txt"
 if [ -f "$d/report_to" ]; then echo "worker wrote this" > "$(cat "$d/report_to")"; fi
 env > "$d/env.txt"
+if [ -f system.md ]; then cp system.md "$d/system.txt"; fi
 if [ -f "$d/action.sh" ]; then sh "$d/action.sh"; fi
 if [ -f "$d/sleep" ]; then echo $$ > "$d/pid"; sleep "$(cat "$d/sleep")"; fi
 if [ -f "$d/reply.json" ]; then cat "$d/reply.json"; fi

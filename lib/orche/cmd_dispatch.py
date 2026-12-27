@@ -12,14 +12,16 @@ block gets one line:
 Exit 0 when nothing was refused, 2 when any block (or the sender) was refused, 1 on a usage error.
 A delivered block is remembered per session for dispatch.DELIVERED_TTL (the delivered map,
 <ORCHE_HOME>/sessions/<session>.dispatched.json): re-sending it unchanged is skipped, so after a
-partial refusal the whole batch can be re-run safely. --dry-run parses and routes without writing.
+partial refusal the whole batch can be re-run safely. The owner's pictures go with a brief or AMEND of Main's
+(pictures.py), and its line says which. --dry-run parses and routes without writing.
 """
 import os
 import sys
 import time
 from pathlib import Path
 
-from . import brief, cli, dispatch, log, paths, registry, roster, units, util
+from . import brief, cli, dispatch, log, paths, pictures, registry, roster, units, util
+from .flow import lineage
 
 SEPARATOR = "---"
 DEADLINE_S = 10.0       # the CLI's delivery budget (a hook's is orca.hook_deadline's 3 s)
@@ -61,13 +63,33 @@ def _load_map(session) -> dict:
             and 0 <= now - e["at"] <= dispatch.DELIVERED_TTL and isinstance(e.get("routed"), str)}
 
 
-def _save_map(session, entries) -> None:
+def _save_map(session, entries, briefs=1) -> None:
+    """`briefs` 0: nothing went out that takes pictures (a STOP); the file keeps its time, which says when the last
+    brief did (_pictures)."""
     path = _map_path(session)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        before = path.stat().st_mtime if path.exists() else 0
         util.write_json(path, entries)
+        if not briefs:
+            os.utime(path, (before, before))
     except OSError as exc:
         log.log("hooks", f"dispatch: cannot write the delivered map {path}: {exc}")
+
+
+def _pictures(frm, bodies):
+    """The owner's pictures these blocks can take (pictures.py), or None: from Main's session, sent since its last
+    brief or in the turn that runs (its record starts a moment after the message)."""
+    if frm.kind != "main":
+        return None
+    try:
+        path, turn = _map_path(frm.session), units.parse_iso((lineage.read_turn(frm.session) or {}).get("at"))
+        last = path.stat().st_mtime if path.exists() else 0
+        since = min(last, turn.timestamp() - 120) if turn is not None else last
+        return pictures.sent(max(since, time.time() - pictures.FRESH_S), "\n".join(bodies))
+    except Exception as exc:  # noqa: BLE001 - never a reason not to dispatch
+        log.log("hooks", f"dispatch: no pictures for {frm.session}: {type(exc).__name__}: {exc}")
+        return None
 
 
 def _read_input(args):
@@ -109,10 +131,12 @@ def cmd_dispatch(args):
     units.touch_activity(frm.session)
     entries = _load_map(frm.session)
     skip = {h: e["routed"] for h, e in entries.items()}
-    o = dispatch.relay_outcome(r, bodies, frm, time.monotonic() + DEADLINE_S, skip=skip)
+    sent = _pictures(frm, bodies)
+    o = dispatch.relay_outcome(r, bodies, frm, time.monotonic() + DEADLINE_S, skip=skip, sent=sent)
     if o.delivered:
         now = time.time()
-        _save_map(frm.session, {**entries, **{h: {"routed": routed, "at": now} for h, routed in o.delivered.items()}})
+        _save_map(frm.session, {**entries, **{h: {"routed": routed, "at": now} for h, routed in o.delivered.items()}},
+                  o.briefs)
     for line in o.lines:
         print(line)
     if not o.refused:

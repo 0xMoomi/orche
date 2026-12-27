@@ -971,9 +971,8 @@ class FinishTest(RunnerCase):
         self.assertEqual(ptr["summary"].splitlines()[0], "unverified: no STATUS line")
         self.assertEqual([h["kind"] for h in self.history()], ["work", "finish"])
 
-    def test_no_continuation_after_an_error_the_turn_cap_or_without_a_session(self):
+    def test_no_continuation_after_an_error_or_without_a_session(self):
         cases = {"is_error": self.answer("boom", 0.2, is_error=True, subtype="error_during_execution"),
-                 "turn cap": self.answer("", 0.2, is_error=True, subtype="error_max_turns"),
                  "no session": self.answer("worked on it", 0.2, sid=None)}
         for name, first in cases.items():
             with self.subTest(name):

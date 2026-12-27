@@ -23,8 +23,9 @@ Stop hook refuses a `STATUS: done` claim until `STATUS.md` was updated in the se
 
 Tell Main, in plain words and in your language ("pages unit: don't change fonts"). Main issues
 `AMEND <unit> rev N` with `SUPERSEDES rev N-1: <what>`; the hook writes `BRIEF.md` rev N (history
-in `BRIEF.rev<N>.md`), files an inbox pointer and nudges the worker's pane. A report carrying an
-older `brief_rev` never approves the newer revision. "Stop that" becomes `STOP <unit>`. For a
+in `BRIEF.rev<N>.md`) and the worker goes on with it in the same conversation: it still knows the files it
+read and what it tried. The same holds after its time ran out, after a usage limit and after a crash. A
+report carrying an older `brief_rev` never approves the newer revision. "Stop that" becomes `STOP <unit>`. For a
 rule that should hold from now on, tell Main "from now on always …" (it runs
 `orche hr correct <proj> --text "..."`, a numbered standing order).
 

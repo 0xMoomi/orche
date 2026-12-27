@@ -72,7 +72,7 @@ class RungTest(unittest.TestCase):
         self.assertFalse(esc("info", "needs a decision"))
         self.assertFalse(esc("failed", tier="standard"))
         self.assertFalse(esc("failed", pinned=True))
-        for kw in ("stopped", "timed_out", "turn_cap", "dead"):
+        for kw in ("stopped", "over", "dead"):
             self.assertFalse(esc("failed", **{kw: True}), kw)
         self.assertFalse(ladder.escalate({"ladder": {**CFG["ladder"], "escalate": False}}, "mechanical",
                                          False, "failed", ""))

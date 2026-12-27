@@ -483,12 +483,10 @@ class ClassifierTest(TriageCase):
             result, name, secs, cost = triage.classify(f"Add {SECRET} to README.md", ["rnd", "build"], self.cfg())
         self.assertEqual((result["route"], name, cost), ("direct", "claude-haiku", 0.0012))
         argv = (self.fake / "argv.txt").read_text().splitlines()
-        self.assertEqual(argv[:16], ["-p", "--model", "claude-haiku-5-5", "--effort", "low", "--output-format", "json",
-                                     "--max-turns", "1", "--setting-sources", "project", "--tools", "",
-                                     "--strict-mcp-config", "--no-session-persistence", "--system-prompt"])
-        self.assertNotIn("--allowedTools", argv)
-        self.assertNotIn("--mcp-config", argv)
-        self.assertIn("Divisions: rnd, build.", (self.fake / "argv.txt").read_text())
+        self.assertEqual(argv, ["-p", "--model", "claude-haiku-5-5", "--effort", "low", "--output-format", "json",
+                                "--max-turns", "1", "--setting-sources", "project", "--tools", "",
+                                "--strict-mcp-config", "--no-session-persistence", "--system-prompt-file", "system.md"])
+        self.assertIn("Divisions: rnd, build.", (self.fake / "system.txt").read_text())
         stdin = (self.fake / "stdin.txt").read_text()
         self.assertNotIn(SECRET, stdin)
         self.assertIn("[REDACTED]", stdin)

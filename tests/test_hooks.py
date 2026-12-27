@@ -65,13 +65,18 @@ class HookCase(support.TempHomeCase):
                > self.events().count("deliver unit=") + getattr(self, "captured_deliverers", 0)
                and time.monotonic() < deadline):
             time.sleep(0.05)
-        # A deliverer's runner fallback started `orche run` (detached): wait until that process is gone.
-        for unit in re.findall(r"deliver unit=(\S+) rev=\d+ to=\S+ state=runner-fallback", self.events()):
-            while unit in subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True,
-                                         errors="replace").stdout \
-                    and time.monotonic() < deadline + 30:
-                time.sleep(0.1)
+        for unit in set(re.findall(r"unit=(\S+) rev=\d+ to=\S+ (?:by=\S+ )?(?:state|delivery)=runner-"
+                                   r"(?:fallback|started|restarted)", self.events())):
+            self.run_ended(unit)
         super().tearDown()
+
+    @staticmethod
+    def run_ended(unit, timeout=40):
+        """Wait until the `orche run` a dispatch started (detached) is gone: it writes into the temp home."""
+        deadline = time.monotonic() + timeout
+        while unit in subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True, errors="replace").stdout \
+                and time.monotonic() < deadline:
+            time.sleep(0.1)
 
     # -- helpers -------------------------------------------------------------
     def fake_orca(self, canned):
@@ -1279,15 +1284,31 @@ class ReportInjectTest(HookCase):
                          "its block says not shown. If a lineage line says closed and you dispatch nothing more for "
                          "it or its request, write the final report: it stands alone and covers every unit in its "
                          "LINEAGE.md, not only the reports above: the result first, one sentence per brief you sent, "
-                         "what failed or is unverified, decisions (recommendation + default). Otherwise dispatch the "
-                         "next step, and your whole reply is the closing line: one line, nothing before it. The one "
-                         "exception is something new only the owner can decide or do: one short question with your "
-                         "recommendation and default. Never only acknowledge, and never repeat an open ask. Dispatch "
-                         "blocks go before your closing line, and the reply ends with exactly one closing line: "
-                         "RUNNING: <what runs now> when nothing is needed from the owner, OWNER: <the decision or "
-                         "step, with its default> when something is, DONE: <the result> when the work is done.")
+                         "what failed or is unverified, decisions. Otherwise dispatch the next step, and your whole "
+                         "reply is the closing line: one line, nothing before it. The one exception is something new "
+                         "only the owner can decide or do: that one decision. Never only acknowledge, and never repeat "
+                         "an open ask. " + inbox.CLOSING)
         self.assertNotIn("\n", inbox.REPORT_LINE)
         self.assertFalse(set("\u2013\u2014") & set(inbox.REPORT_LINE))
+
+    def test_every_order_says_how_to_ask_the_owner(self):
+        """c144: the owner is no developer and reads only the newest reply, and 3 of 4 real questions could not be
+        understood from the reply alone; so each line Orche adds to Main's turns says what a question must hold."""
+        self.assertEqual(inbox.CLOSING,
+                         "Dispatch blocks go before your closing line, and the reply ends with exactly one closing line: "
+                         "RUNNING: <what runs now> when nothing is needed from the owner, OWNER: <the decision or step as "
+                         "one question, with its default> when something is, DONE: <the result> when the work is done. "
+                         "What only the owner can decide or do comes last before it, one new decision a reply (one line "
+                         "says how many wait after it), under a heading of its own, in at most twelve lines that are "
+                         "enough for someone who is no developer and reads nothing else: what "
+                         "it is about in the product as its users see it, in everyday words, without the name of a tool, "
+                         "file, branch, test or division; what each choice changes for them, what it costs and whether it "
+                         "can be undone; your recommendation and why; what happens without an answer. For a step by hand: "
+                         "where to go, what to click or enter, how they see that it worked.")
+        self.assertFalse(set("\n\u2013\u2014") & set(inbox.CLOSING))
+        for text in (inbox.REPORT_LINE, inbox.WHOLE_LINE, inbox.OWNER_LINE, inbox._handover_line("acme", False, True)):
+            self.assertIn(inbox.CLOSING, text)
+        self.assertIn(inbox.REPORT_LINE, (support.ROOT / "docs" / "spec.md").read_text())    # the spec has it word for word
 
     def test_whole_line_text_is_pinned(self):
         """R-VIS-7: with a list of what the owner has not seen, one whole report of it, never an update; the shape
@@ -1301,8 +1322,8 @@ class ReportInjectTest(HookCase):
                          "point to an earlier message. In this order: the result in one or two sentences; what still "
                          "holds of an answer or report that may be unread, again in one or two sentences; one plain "
                          "sentence for each finished request, with its PR number, newest first; what failed or is "
-                         "unverified and what happens to it; what still runs; each open decision with your "
-                         "recommendation and default. " + inbox.CLOSING + " Every open OWNER: line in the list stays "
+                         "unverified and what happens to it; what still runs; each open decision, the one that holds "
+                         "up most first. " + inbox.CLOSING + " Every open OWNER: line in the list stays "
                          "in your closing line, word for word, each decision once; a new one goes after it in the "
                          "same line.")
         self.assertEqual(inbox.DAILY_WHOLE,

@@ -162,7 +162,7 @@ One block of text a Main or division sends with `orche dispatch` (stdin or `--fi
 _Avoid_: brief (that is the stored file), order, ticket.
 
 **Brief**:
-A unit's instructions as stored in its unit folder: `BRIEF.md`, with a header (revision, unit, target, sender, worktree, branch, project root), the STANDING orders, the persona line, then `## Brief <unit>` and the fields. Written only by `brief.write`; read only through `brief.find` / `brief.newest`.
+A unit's instructions as stored in its unit folder: `BRIEF.md`, with a header (revision, unit, target, sender, worktree, branch, project root, the owner's pictures), the STANDING orders, the persona line, then `## Brief <unit>` and the fields. Written only by `brief.write`; read only through `brief.find` / `brief.newest`.
 _Avoid_: dispatch block (what Main writes), task, spec.
 
 **Revision**:
@@ -206,8 +206,12 @@ A member whose completion claims need a ledger row: the Build division and every
 _Avoid_: gated sender, gated target, gated (alone; `gated_by_stage` is a different gate).
 
 **Run**:
-One execution of a unit by `orche run`: it takes a run slot, starts the unit worker, and files exactly one pointer and one Run record (`lib/orche/runs/`). An AMEND restarts it.
+One execution of a unit by `orche run`: it takes a run slot, starts the unit worker, and files exactly one pointer and one Run record (`lib/orche/runs/`). An AMEND ends it and starts the unit's next one, which goes on.
 _Avoid_: job (the run's resolved inputs, `runs/job.py`), task.
+
+**Going on**:
+A unit's later Run resumes the conversation its last one kept (`runs/resume.py`, `PROGRESS.json` `session`), told only what changed. It starts fresh for another model, target or worktree, without the conversation's file, for a revision that is done, and when the conversation answers with an error before it did anything (a refusal comes back at every resume).
+_Avoid_: finishing continuation (one more call inside a Run that ended unverified or out of time), retry, restart.
 
 **Run slot**:
 One of a project's `runner.max_parallel` places for a live Run, held through its Run lock. Among Runs, one per target (`<target>.target.lock`), since a target's units share one worktree.
@@ -230,7 +234,7 @@ _Avoid_: crashed run, zombie; a stale lock is a Lost run whose pointer was alrea
 _Avoid_: run log (that is `logs/runs/<unit>.log`).
 
 **Reservation**:
-The cost a Run records when its worker started but left no cost figure — stopped, timed out, crashed, a Codex run without a completed turn, or a Lost run: its wall time in whole minutes rounded up (at least one) × $0.25, at most `flow.max_unit_cost_usd` (`history.reserve`), with `usage: null`. G4 counts it like any figure; a Run that never started its worker records no cost.
+The cost a Run records when its worker started but left no cost figure and its progress record saw none: crashed at once, a Codex run without a completed turn, or a Lost run: its wall time in whole minutes rounded up (at least one) × $0.25, at most `flow.max_unit_cost_usd` (`history.reserve`), with `usage: null`. G4 counts it like any figure; a Run that never started its worker records no cost.
 _Avoid_: estimate (Codex's token-priced figure), placeholder cost.
 
 **Pending sweep**:
@@ -400,7 +404,7 @@ _Avoid_: setup note (that is the five-line pointer to Main), onboarding summary.
 
 **Revision (rev)**: The number on a brief's first line; each AMEND writes the next one and keeps every revision
 
-**STANDING.md**: Numbered standing orders auto-prepended to every brief
+**STANDING.md**: Numbered standing orders auto-prepended to every brief; a worker's prompt carries a long list cut to the orders its task needs
 
 **Inbox pointer**: Small JSON written by a worker on completion; references the report file
 
@@ -424,7 +428,9 @@ _Avoid_: setup note (that is the five-line pointer to Main), onboarding summary.
 
 **Always-pause**: Actions that always need user approval
 
-**Final report**: Main's one complete report per request, written once at the lineage close it does not continue, from LINEAGE.md: the result first, one sentence per brief Main sent (what changed, where, checked or not), what failed or is unverified, then decisions (recommendation + default); plain words in the owner's language, no unit ids or glyphs; it ends `DONE:` or the open `OWNER:` line. A wake with more than its own reports unseen gets the whole report instead; every other wake the status line (`RUNNING:` alone) or one decision (`OWNER:`)
+**Final report**: Main's one complete report per request, written once at the lineage close it does not continue, from LINEAGE.md: the result first, one sentence per brief Main sent (what changed, where, checked or not), what failed or is unverified, then decisions (each as a decision reply); plain words in the owner's language, no unit ids or glyphs; it ends `DONE:` or the open `OWNER:` line. A wake with more than its own reports unseen gets the whole report instead; every other wake the status line (`RUNNING:` alone) or one decision (`OWNER:`)
+
+**Decision reply**: Main's reply when only the owner can decide or do something new: at most twelve lines that are enough for someone who is no developer and reads nothing else (what it is about as the product's users see it, what each choice changes, costs and whether it can be undone, the recommendation, what happens without an answer), one decision, ending `OWNER:`. The reports write their open decisions the same way
 
 **Whole report**: Main's reply when Orche's block lists what the owner has not seen (`## The owner has not seen this yet`, `lib/orche/flow/unseen.py`): it covers every line of that list, also what Main already reported, because the owner reads only the newest reply. Seen: the owner typed in Main, or opened its workspace in Orca, after a reply that told it
 

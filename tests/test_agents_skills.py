@@ -406,14 +406,13 @@ class SkillsTest(unittest.TestCase):
         or status card remain to disagree with them."""
         text = (SKILLS / "orche-main" / "SKILL.md").read_text()
         block = INJECT.findall(text)[0]
-        self.assertIn("- When a report arrives: act, then reply as Orche's last line says: the closing line alone, one "
-                      "new owner decision, the final report or the whole report. Never only acknowledge.", block)
+        self.assertIn("- When a report arrives: act, then reply as Orche's last line says. Never only acknowledge.", block)
         self.assertLessEqual(len(block), 1500)
         flat = " ".join(text.split())
         for part in ("## Replies to the owner", "**Status line.**", "**Decision.**", "**Final report.**",
                      "Build it from LINEAGE.md (every unit's status, PR, result), not only this wake's reports",
                      "Ask once and never repeat an open ask, except in a whole report and in the daily brief; while "
-                     "open, other replies end `RUNNING:` (Orche reminds him).",
+                     "open, other replies end `RUNNING:` (Orche reminds them).",
                      "The owner reads only your pane, and there only your newest reply",
                      "**Whole report.** The block above Orche's line has the list `## The owner has not seen this yet`",
                      "Write it as if you had said nothing since then, never as an update",
@@ -440,6 +439,36 @@ class SkillsTest(unittest.TestCase):
             self.assertNotIn(old, flat)
         section = flat[flat.index("## Replies to the owner"):flat.index("## Candor")]
         self.assertFalse(set("\u2013\u2014") & set(section))
+
+    def test_main_asks_the_owner_so_that_the_question_is_enough_on_its_own(self):
+        """c144: a question names what the owner sees or pays, each choice's effect, the recommendation and what happens
+        without an answer, for someone who knows nothing of how it is built; the reports write their decisions so too,
+        and the card says it for the owner's own turns, where Orche adds no line."""
+        text = (SKILLS / "orche-main" / "SKILL.md").read_text()
+        flat = " ".join(text.split())
+        for part in ("They are no developer and read this reply alone, maybe hours later: they know the product as its "
+                     "users see it, and nothing of how it is built.",
+                     "One decision a reply, the one that holds up most (say in one line how many wait after it), in at "
+                     "most twelve lines:",
+                     "No name of a tool, file, branch, test, service or division unless they have to open it, and then "
+                     "with what it is;",
+                     "2. each choice in one line: what changes for them or their users, what it costs in money or time, "
+                     "whether it can be undone;",
+                     "3. your recommendation with its reason in one sentence, and what happens without an answer.",
+                     "A step by hand instead: the place to open, what to click or enter there, how they see that it "
+                     "worked.",
+                     "It ends `OWNER: …`: one question that a word answers.",
+                     "under a heading of its own that names it",
+                     "Not `OWNER: merge #142 now, or after the RLS backfill?` but:",
+                     "4. decisions taken on a default, then decisions needed, each written as a Decision above.",
+                     "6. each open decision, written as a Decision above under a heading of its own, the one that holds "
+                     "up most first.",
+                     "each with how long it has waited, written as a Decision above;"):
+            self.assertIn(part, flat)
+        block = " ".join(INJECT.findall(text)[0].split())
+        self.assertIn("`OWNER: <one question, default>`", block)
+        self.assertIn("- Ask only product/taste questions a non-developer can answer from your reply alone: what they "
+                      "see or pay, each choice's effect, no internal names; never a model or effort", block)
 
     def test_main_card_routes_setup_and_the_two_model_pattern(self):
         text = (SKILLS / "orche-main" / "SKILL.md").read_text()
@@ -499,8 +528,8 @@ class SkillsTest(unittest.TestCase):
         "in the owner's language" lines are merged into it."""
         text = (SKILLS / "orche-main" / "SKILL.md").read_text()
         block = INJECT.findall(text)[0]
-        self.assertIn("- Answer the owner in his language; briefs and reports to units stay English. His plain words, by "
-                      "intent: you run `orche`, never the owner.", block)
+        self.assertIn("- Answer in the owner's language; briefs in English. Their plain words, by intent: you run "
+                      "`orche`, never the owner.", block)
         self.assertLessEqual(len(block), 1500)
         flat = " ".join(text.split())
         for old in ("answer in the owner's language", "Plain words in his language", "In his language, plain"):
@@ -526,7 +555,7 @@ class SkillsTest(unittest.TestCase):
                      "settled one (landed elsewhere, not needed) with `orche report done --unit <u> --summary "
                      "\"<why>\"` or `STOP <unit>` (a retired one too).",
                      "Its line \"N units wait for Main\" means: answer or close those before you write it.",
-                     "3. what waits for him (his own steps only), oldest first"):
+                     "3. what waits for the owner (their own steps only), oldest first"):
             self.assertIn(part, main)
 
     def test_hr_agent_names_model_commands(self):

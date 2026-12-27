@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import (brief, config, deliver, donegate, inbox, log, mask, orca, registry, roster, runs, staff,
+from . import (brief, config, deliver, donegate, inbox, log, mask, orca, pictures, registry, roster, runs, staff,
                transcript, units, util, vendors)
 from .flow import guard, lineage, owner, unseen
 
@@ -380,14 +380,16 @@ class Outcome:
     lines: list         # one "block N: …" line per block, in order
     refused: list       # the refusal texts
     delivered: dict     # {body_hash: "<unit> → <to>"} for the blocks delivered now
+    briefs: int = 0     # how many of them were a brief or AMEND to a unit: those can take the owner's pictures
 
 
-def relay_outcome(r, bodies, frm, deadline=None, by=None, skip=None) -> Outcome:
+def relay_outcome(r, bodies, frm, deadline=None, by=None, skip=None, sent=None) -> Outcome:
     """Plan every block, then deliver each valid one; never raises for a refused block.
 
     `by` (e.g. `triage`) is who relayed: it names the events line's `by=` and words the sender's
     feedback pointer. `skip` ({body_hash: "<unit> → <to>"}) holds blocks already delivered from this
-    session (`orche dispatch`'s delivered map): an identical block is not relayed again.
+    session (`orche dispatch`'s delivered map): an identical block is not relayed again. `sent` (pictures.Sent):
+    the owner's pictures the blocks can take.
     `frm` must be the Member returned by `check_sender`; nothing here re-checks the sender's role.
     """
     sender, sender_proj = frm.session, frm.project
@@ -399,7 +401,7 @@ def relay_outcome(r, bodies, frm, deadline=None, by=None, skip=None) -> Outcome:
     cfg = config.load()
     flow_on = (cfg.get("flow") or {}).get("enabled", True)
     done, lines, refused, delivered, rules = [], [], [], {}, []
-    line_of = None      # the lineage this call's first new brief started (Main and triage)
+    line_of, briefs = None, 0       # the lineage this call's first new brief started (Main and triage)
     counts = iter(guard.streak(sender, sender_proj, [not isinstance(planned[i], str) for i in fresh]))
     for i in range(len(bodies)):
         plan = planned.get(i)
@@ -420,7 +422,7 @@ def relay_outcome(r, bodies, frm, deadline=None, by=None, skip=None) -> Outcome:
             lines.append(f"block {i + 1}: refused — {plan.removeprefix(brief.REFUSE)}")
             continue
         next(counts)
-        block, cascade = plan.block, ""
+        block, cascade, shown = plan.block, "", ""
         if plan.external:
             rev = 0
             state = _external(plan, sender, sender_proj)
@@ -433,9 +435,11 @@ def relay_outcome(r, bodies, frm, deadline=None, by=None, skip=None) -> Outcome:
         else:
             lin, parent = lineage.assign(r.reg, frm, by) if block.kind == "brief" else (None, None)
             lin = lin or line_of
+            found, missing = sent.of(bodies[i]) if sent is not None else ((), ())
+            shown = pictures.told(found, missing)
             b = brief.write(block, r.member(plan.to), sender, standing_text(r.reg, plan.proj, to=plan.to),
                             prior=plan.prior, timeout=min(0.5, terms.remaining()), lineage=lin, parent=parent,
-                            model=vendors.of(r.reg, r.member(plan.to)))
+                            model=vendors.of(r.reg, r.member(plan.to)), shown=found)
             if block.kind == "brief" and frm.kind != "div" and line_of is None:
                 line_of = b.lineage
                 if by not in lineage.AUTOMATED:
@@ -444,15 +448,16 @@ def relay_outcome(r, bodies, frm, deadline=None, by=None, skip=None) -> Outcome:
             goal = mask.redact(b.fields.get("GOAL", "").split("\n")[0])[0]
             state = _deliver(r, plan, b, "info", goal, sender, terms, cfg, by)
             _feedback(sender, plan.unit, plan.to, rev, state, by=by)
+            briefs += 1
         done.append({"unit": plan.unit, "to": plan.to, "state": state, "rev": rev})
-        lines.append(f"block {i + 1}: delivered {plan.unit} → {plan.to} (rev {rev}, {state})"
+        lines.append(f"block {i + 1}: delivered {plan.unit} → {plan.to} (rev {rev}, {state}){shown}"
                      + (f" — {DEFERRED_TEXT}" if state == DEFERRED else "")
                      + (f"\n  {cascade}" if block.kind == "stop" and cascade else ""))
         if hashes[i] is not None:
             delivered[hashes[i]] = f"{plan.unit} → {plan.to}"
     if refused:
         log_refusal(sender, len(bodies), len(refused), rules)
-    return Outcome(done, lines, refused, delivered)
+    return Outcome(done, lines, refused, delivered, briefs)
 
 
 def relay_detail(r, bodies, frm, deadline=None, by=None) -> list:

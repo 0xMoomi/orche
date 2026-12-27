@@ -69,7 +69,7 @@ class ArgvTest(TempHomeCase):
             ("blank triage", blank(), {},
              ["claude", "-p", "--model", "claude-haiku-5-5", "--output-format", "json", "--max-turns", "1",
               "--setting-sources", "project", "--tools", "", "--strict-mcp-config",
-              "--no-session-persistence", "--system-prompt", "SYS"]),
+              "--no-session-persistence", "--system-prompt-file", "system.md"]),
             ("claude_bin from cfg", project(), {"claude_bin": "/opt/x/claude"},
              ["/opt/x/claude", "-p", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose",
               "--max-turns",
@@ -301,8 +301,9 @@ class CheckTest(TempHomeCase):
         return str(write_fake_claude(self.home / "fake", help_text))
 
     def test_flags(self):
-        bracket = help_without("--append-system-prompt-file") + "  --append-system-prompt[-file] <x>\n"
-        alone = help_without("--system-prompt") + "  --append-system-prompt <x>\n"
+        bracket = (help_without("--append-system-prompt-file", "--system-prompt-file")
+                   + "  --append-system-prompt[-file] <x>, --system-prompt[-file] <x>\n")
+        alone = help_without("--system-prompt-file") + "  --append-system-prompt[-file] <x>\n"
         rows = [
             ("all listed", ALL_FLAGS, ("OK", "claude flags", "all 17 listed in claude --help")),
             ("effort and restricted missing", help_without("--restricted", "--effort"),
@@ -310,7 +311,7 @@ class CheckTest(TempHomeCase):
                                       "calls that use them fail (update Claude Code)")),
             ("bracket form counts", bracket, ("OK", "claude flags", "all 17 listed in claude --help")),
             ("append alone is not system", alone,
-             ("WARN", "claude flags", "not listed in claude --help: --system-prompt; headless "
+             ("WARN", "claude flags", "not listed in claude --help: --system-prompt-file; headless "
                                       "calls that use them fail (update Claude Code)")),
         ]
         for name, text, want in rows:

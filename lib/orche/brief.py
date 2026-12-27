@@ -27,12 +27,13 @@ _STOP = re.compile(r"STOP\s+(\S+)(?:\s+(.*))?")
 _SUPERSEDES = re.compile(r"^SUPERSEDES\s+(.*)$")
 _REV = re.compile(r"^rev:\s*(\d+)\s*$", re.MULTILINE)
 _CAUSE = re.compile(r"^\s*(?:rev\s*\d+\s*:)?\s*([A-Za-z]+)")
-_NOTE_LINE = re.compile(r"^supersedes-note: (.*)$", re.MULTILINE)
+_NOTE_TEXT = re.compile(r"^supersedes-note: (.*?)(?:\n(?=unit: )|\Z)", re.MULTILINE | re.DOTALL)
 _MARK = re.compile(r"^## Brief\b.*$", re.MULTILINE)
 _ORDER = re.compile(r"-(\d{8})-(\d+)$")
 _FROM = re.compile(r"^to: \S+\s+from: (\S+)\s*$", re.M)
 _LINEAGE = re.compile(r"^lineage: (\S+)\s+parent: (\S+)\s*$", re.M)
 _MAIN_CHECKOUT = " (main checkout)"
+_HEADER_END = "Work only inside `worktree`. SCOPE paths are relative to it."   # the standing orders follow this line
 
 
 class Refusal(Exception):
@@ -55,9 +56,9 @@ def cause(note) -> str:
     return word if word in CAUSES else ""
 
 
-def causes(folder) -> dict:
-    """{rev: cause word, "" when untagged} of every revision N >= 2 in the unit folder (BRIEF.rev<N>.md's
-    `supersedes-note:`); {} when there is none or the folder cannot be read."""
+def notes(folder) -> dict:
+    """{rev: its `supersedes-note:`, "" without one} of every revision N >= 2 in the unit folder
+    (BRIEF.rev<N>.md), in order; {} when there is none or the folder cannot be read."""
     out = {}
     try:
         paths = list(Path(folder).glob("BRIEF.rev*.md"))
@@ -67,9 +68,14 @@ def causes(folder) -> dict:
         n = path.name[len("BRIEF.rev"):-len(".md")]
         if not n.isdigit() or int(n) < 2:
             continue
-        m = _NOTE_LINE.search(_text(path) or "")
-        out[int(n)] = cause(m.group(1)) if m else ""
+        m = _NOTE_TEXT.search(_text(path) or "")
+        out[int(n)] = m.group(1) if m else ""
     return dict(sorted(out.items()))
+
+
+def causes(folder) -> dict:
+    """{rev: cause word, "" when untagged} of every revision N >= 2 in the unit folder (notes())."""
+    return {n: cause(note) for n, note in notes(folder).items()}
 
 
 def cause_refusal(unit, rev, note) -> str:
@@ -296,7 +302,7 @@ class Brief:
         return tier if tier in TIERS else "standard"
 
 
-def _body(text) -> str:
+def body(text) -> str:
     """What follows the last `## Brief` line of BRIEF.md `text`; "" without one. Searched from the end: a scan of
     every line for the mark costs more than the rest of the read, and a hook reads every brief of a project."""
     at = len(text)
@@ -307,12 +313,24 @@ def _body(text) -> str:
     return ""
 
 
+def standing(text) -> str:
+    """The standing orders BRIEF.md `text` carries (_render): what stands between its header and its `persona:`
+    line; "" when it has no such header."""
+    head = text[:len(text) - len(body(text))]
+    return head.partition(f"\n{_HEADER_END}\n")[2].rpartition("\npersona: ")[0].strip("\n")
+
+
+def revision(folder, rev) -> str:
+    """The text of BRIEF.rev<rev>.md in the unit folder, "" when it is missing or unreadable."""
+    return _text(Path(folder) / f"BRIEF.rev{rev}.md") or ""
+
+
 def _read(unit, project, root, text) -> Brief:
     """The Brief for BRIEF.md `text` (None: missing or unreadable -> rev 0)."""
     if text is None:
         return Brief(unit, project, Path(root), 0, {}, "")
     m = _REV.search(text)
-    return Brief(unit, project, Path(root), int(m.group(1)) if m else 1, _codec(_body(text).splitlines())[1], text)
+    return Brief(unit, project, Path(root), int(m.group(1)) if m else 1, _codec(body(text).splitlines())[1], text)
 
 
 def _text(path):
@@ -409,7 +427,7 @@ def _where(target, timeout):
     return root + (_MAIN_CHECKOUT if owner else ""), branch, root
 
 
-def _render(unit, rev, supersedes, note, to, frm, at, standing, fields, lineage, parent, model=None) -> str:
+def _render(unit, rev, supersedes, note, to, frm, at, standing, fields, lineage, parent, model=None, shown="") -> str:
     worktree, branch, root = at
     lines = [f"rev: {rev}"]
     if supersedes:
@@ -427,7 +445,7 @@ def _render(unit, rev, supersedes, note, to, frm, at, standing, fields, lineage,
         lines.append(f"model: {ladder.header(cfg, model, tier, pin)}   "
                      f"effort: {ladder.rung(cfg, model, tier, pin).effort} (TIER {tier or '-'})")
     lines += [f"project root: {root}   (brief + REPORT.md live under project root/{UNITS}/{unit}/)",
-              "Work only inside `worktree`. SCOPE paths are relative to it."]
+              *([shown] if shown else []), _HEADER_END]
     lines += ["", standing.rstrip(), "", f"persona: .claude/agents/{to}.md", "", f"## Brief {unit}"]
     for key in KEYS:
         if key in fields:
@@ -439,13 +457,14 @@ def _render(unit, rev, supersedes, note, to, frm, at, standing, fields, lineage,
 
 def write(block: Block, target: "roster.Member", sender: str, standing: str, *, prior: Brief | None = None,
           timeout: float = 0.5, lineage: str | None = None, parent: str | None = None,
-          model: str | None = None) -> Brief:
+          model: str | None = None, shown=()) -> Brief:
     """Write the next revision of a brief for `target` (a roster.Member) from `sender` (a session):
     BRIEF.rev<N>.md, then BRIEF.md. A "brief" block allocates a new unit folder (rev 1); an "amend"
     block needs `prior` (find()) and merges its fields over prior.fields. TO is always target.session.
     Raises ValueError for a STOP block, an AMEND without prior, a brief with prior, or a target without
     a project root. `lineage`/`parent` head a new brief (default: the new unit starts its own lineage,
-    no parent); an AMEND keeps the prior's. `model` (a division/feature target's) adds the `model:` line."""
+    no parent); an AMEND keeps the prior's. `model` (a division/feature target's) adds the `model:` line. `shown`
+    (pictures.Picture): saved in the unit folder; the header names every picture there."""
     if block.kind == "stop":
         raise ValueError("a STOP block writes no brief")
     if block.kind == "amend" and prior is None:
@@ -454,6 +473,7 @@ def write(block: Block, target: "roster.Member", sender: str, standing: str, *, 
         raise ValueError("a new brief takes no prior Brief")
     if target.home is None:
         raise ValueError(f"{target.session} has no project root")
+    from . import pictures      # only a dispatch writes: the hooks that read briefs do without it
     if block.kind == "amend":
         unit, project, root = prior.unit, prior.project, Path(prior.root)
         rev, supersedes = prior.rev + 1, prior.rev
@@ -467,9 +487,10 @@ def write(block: Block, target: "roster.Member", sender: str, standing: str, *, 
         rev, supersedes = 1, 0
         fields = {**block.fields, "TO": target.session}
         lineage = lineage or unit
-    text = _render(unit, rev, supersedes, block.note if block.kind == "amend" else "", target.session, sender,
-                   _where(target, timeout), standing, fields, lineage, parent, model)
     folder = root / UNITS / unit
+    pictures.save(folder, rev, shown)
+    text = _render(unit, rev, supersedes, block.note if block.kind == "amend" else "", target.session, sender,
+                   _where(target, timeout), standing, fields, lineage, parent, model, pictures.line(folder))
     util.atomic_write(folder / f"BRIEF.rev{rev}.md", text)
     util.atomic_write(folder / "BRIEF.md", text)
     return _read(unit, project, root, text)

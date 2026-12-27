@@ -1571,7 +1571,7 @@ class GuardEdgesTest(FlowCase):
         for _ in range(3):
             history.append("acme", row(unit), 1)
         self.assertEqual(self.orche("dispatch", stdin=amend(unit, 2)).returncode, 0)
-        history.append("acme", row(unit), 2)
+        self.run_ended(unit)                                             # it was the fourth
         res = self.orche("dispatch", stdin=amend(unit, 3))
         self.assertEqual(res.returncode, 2, res.stdout)
         self.assertRegex(res.stdout, rf"{unit} ran 4 times since \d\d:\d\d without the owner \(cap 4\)\. "

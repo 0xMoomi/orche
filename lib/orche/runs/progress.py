@@ -6,6 +6,12 @@ the turns so far, the last tool with a short masked target (a file's base name o
 program, never an environment assignment, through mask.py), whether a tool call is open (since when), and
 tokens and dollars so far when the events carry usage (dollars from metrics.PRICES; null when the model
 has no price). It is written atomically at most every WRITE_EVERY_S and once at the end, marked `ended`.
+`session` holds what a later run of the unit needs to go on with the conversation (runs/resume.py): the
+runner's facts, and from here the session `id` (the stream's first event), the `model`, the dollars the whole
+conversation has `spent` (what its next total goes on from), and at the end how the run ended (`end`) and its
+`head` (both null after a lost runner). A call takes the place of the unit's last conversation only once it used
+a token: one that failed at once (no login, no network, killed while it started) leaves that conversation as it
+was; one that hung until its time was over does not (forget).
 A line that is not JSON, or an event of an unknown type, never breaks a run: a non-JSON line is skipped, an
 unknown event only counts as an event.
 
@@ -81,28 +87,29 @@ class Recorder:
     """The progress of one run (every attempt of it): feed() each stdout line, attempt() before a new
     worker call, close() at the end. Thread-safe; never raises from feed()."""
 
-    def __init__(self, path, run_id, started, timebox_s, model, clock=time.time, project=None):
+    def __init__(self, path, run_id, started, timebox_s, model, clock=time.time, project=None, session=None):
         self.path, self.clock, self.project, self._line_at = Path(path), clock, project, None
         self.rec = {"run_id": run_id, "started": started, "timebox_s": int(timebox_s), "last_event": None,
                     "turns": 0, "tool": None, "target": None, "tool_open_since": None, "tokens": None,
-                    "usd": None, "ended": None}
+                    "usd": None, "ended": None, "session": (read(path) or {}).get("session") if session else None}
+        self.facts, self._sid, self._kept = session, None, False    # this run's session: its facts, its id, recorded
         self._model, self._lock, self._timer = model, threading.RLock(), None
         self._written, self._dirty = 0.0, False
         self._base_turns, self._base_tokens, self._base_usd, self._base_known = 0, 0, 0.0, False
         self._prior, self._usage, self._open = None, {}, {}   # {message id: (model, usage)}; {tool id: name}
-        self._turns, self._tokens, self._usd, self._att_usd = 0, 0, None, None   # this attempt's
+        self._turns, self._tokens, self._usd, self._att_usd, self._total = 0, 0, None, None, None   # this attempt's
         self.flush()
 
     def attempt(self, model, prior=None) -> None:
         """A new worker call of the same run: its counts add to the run's. `prior`: a resumed session's
-        total so far (its result reports the whole conversation's)."""
+        total so far (its result reports the whole conversation's); None: a conversation of its own."""
         with self._lock:
             self._base_turns += self._turns
             self._base_tokens += self._tokens
             self._base_usd += self._att_usd or 0.0
             self._base_known = self._base_known or self._att_usd is not None
             self._model, self._prior, self._usage, self._open = model, prior, {}, {}
-            self._turns, self._tokens, self._usd, self._att_usd = 0, 0, None, None
+            self._turns, self._tokens, self._usd, self._att_usd, self._total = 0, 0, None, None, None
 
     def feed(self, line) -> None:
         try:
@@ -123,7 +130,9 @@ class Recorder:
     def _event(self, event) -> None:
         self.rec["last_event"] = util.now_iso()
         kind, msg = event.get("type"), event.get("message")
-        if kind == "assistant" and isinstance(msg, dict):
+        if kind == "system" and event.get("subtype") == "init":
+            self._sid = event.get("session_id")
+        elif kind == "assistant" and isinstance(msg, dict):
             mid = str(msg.get("id") or f"n{len(self._usage)}")
             if mid not in self._usage:
                 self._turns += 1
@@ -152,8 +161,9 @@ class Recorder:
             turns, usd = _num(event.get("num_turns")), _num(event.get("total_cost_usd"))
             if turns is not None and self._prior is None:
                 self._turns = int(turns)
-            if usd is not None:
-                self._usd = max(0.0, usd - (self._prior or 0.0))
+            if usd is not None:      # below the prior total (a call before was killed hard): only the usage tells
+                prior, self._total = self._prior or 0.0, usd
+                self._usd = usd - prior if usd >= prior else None
 
     def _sync(self) -> None:
         """tokens and usd of the run so far: the earlier attempts' plus this one's (its result's dollars once
@@ -173,6 +183,26 @@ class Recorder:
         self.rec["turns"] = self._base_turns + self._turns
         self.rec["tokens"] = (self._base_tokens + tokens) or None
         self.rec["usd"] = round(self._base_usd + (self._att_usd or 0.0), 4) if known else None
+        if self.facts and self._sid and tokens:
+            self._kept = True
+            spent = self._total if self._total is not None else (self._prior or 0.0) + (self._att_usd or 0.0)
+            self.rec["session"] = {**self.facts, "id": self._sid, "model": self._model, "head": None, "end": None,
+                                   "spent": round(spent, 6)}
+
+    @property
+    def session(self) -> dict:
+        """This run's conversation as recorded (`id`, `spent`, ...); {} before it used a token."""
+        return self.rec["session"] if self._kept else {}
+
+    def forget(self) -> None:
+        """The unit's next run starts a conversation of its own: this one does not answer any more."""
+        with self._lock:
+            self.rec["session"], self._kept = None, False
+
+    @property
+    def own(self):
+        """The dollars of the call in progress (or the last one); None when nothing was used or no price is known."""
+        return self._att_usd
 
     def _maybe_write(self) -> None:
         wait = self._written + WRITE_EVERY_S - self.clock()
@@ -202,9 +232,11 @@ class Recorder:
                 from .. import statusline          # the elapsed time on the status line, at most a minute old
                 statusline.touch(self.project)
 
-    def close(self) -> None:
-        """The last write, marked `ended` (readers then never show it as live)."""
+    def close(self, end=None, head=None) -> None:
+        """The last write, marked `ended` (readers then never show it as live). `end`, `head`: how the run ended
+        and the worktree's HEAD then."""
         with self._lock:
+            self.session.update({"end": end, "head": head} if self._kept else {})
             if self._timer is not None:
                 self._timer.cancel()
                 self._timer = None

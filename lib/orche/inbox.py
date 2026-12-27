@@ -14,17 +14,25 @@ DRAINED = ".drained"
 NUDGED = ".nudged"
 NUDGED_TTL = _dt.timedelta(minutes=10)
 WAKE_TEXT = "[orche] inbox: new reports"
+# Ends every line Orche adds to Main's turns. Its second half is how a question is asked: the owner is no developer,
+# reads Main's newest reply alone and often hours later, and could not decide from most questions that named how the
+# product is built (the rulebook's Decision shape says the same with an example).
 CLOSING = ("Dispatch blocks go before your closing line, and the reply ends with exactly one closing line: RUNNING: "
-           "<what runs now> when nothing is needed from the owner, OWNER: <the decision or step, with its default> "
-           "when something is, DONE: <the result> when the work is done.")
+           "<what runs now> when nothing is needed from the owner, OWNER: <the decision or step as one question, with "
+           "its default> when something is, DONE: <the result> when the work is done. What only the owner can decide "
+           "or do comes last before it, one new decision a reply (one line says how many wait after it), under a "
+           "heading of its own, in at most twelve lines that are enough for someone who is no developer and reads "
+           "nothing else: what it is about in the product as its users see it, in everyday words, without the name of "
+           "a tool, file, branch, test or division; what each choice changes for them, what it costs and whether it "
+           "can be undone; your recommendation and why; what happens without an answer. For a step by hand: where to "
+           "go, what to click or enter, how they see that it worked.")
 REPORT_LINE = ("[orche] Act on the inbox above now: the reports are shown above; Read a file only where its block "
                "says not shown. If a lineage line says closed and you dispatch nothing more for it or its request, "
                "write the final report: it stands alone and covers every unit in its LINEAGE.md, not only the "
                "reports above: the result first, one sentence per brief you sent, what failed or is unverified, "
-               "decisions (recommendation + default). Otherwise dispatch the next step, and your whole reply is the "
-               "closing line: one line, nothing before it. The one exception is something new only the owner can "
-               "decide or do: one short question with your recommendation and default. Never only acknowledge, and "
-               "never repeat an open ask. " + CLOSING)
+               "decisions. Otherwise dispatch the next step, and your whole reply is the closing line: one line, "
+               "nothing before it. The one exception is something new only the owner can decide or do: that one "
+               "decision. Never only acknowledge, and never repeat an open ask. " + CLOSING)
 # In place of REPORT_LINE when the block above it lists what the owner has not seen (flow/unseen.py block): the
 # newest reply is the one the owner reads, so it replaces every unseen one before it.
 WHOLE_LINE = ("[orche] Act now on what started this turn (the inbox above, a finished task or a prompt you scheduled) "
@@ -34,8 +42,8 @@ WHOLE_LINE = ("[orche] Act now on what started this turn (the inbox above, a fin
               "what you already reported, and never point to an earlier message. In this order: the result in one or "
               "two sentences; what still holds of an answer or report that may be unread, again in one or two "
               "sentences; one plain sentence for each finished request, with its PR number, newest first; what failed "
-              "or is unverified and what happens to it; what still runs; each open decision with your recommendation "
-              "and default. " + CLOSING + " Every open OWNER: line in the list stays in your closing line, word for "
+              "or is unverified and what happens to it; what still runs; each open decision, the one that holds up "
+              "most first. " + CLOSING + " Every open OWNER: line in the list stays in your closing line, word for "
               "word, each decision once; a new one goes after it in the same line.")
 # The owner's own message drained the inbox: its reports are background to that message (_order).
 OWNER_LINE = ("[orche] The owner's message comes first: answer it before the inbox above, which is background to "

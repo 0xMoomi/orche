@@ -15,10 +15,10 @@ Orche Main rules (skill orche-main; division/model setup: skill orche-apply)
 - Write briefs from the request, PROJECT_CARD.md and unit STATUS files; never inspect the repo or run VERIFY yourself.
 - A mechanical brief is about 12 lines, one ACCEPT line, one VERIFY command, TIMEBOX ~30m.
 - `orche` is on PATH; state in ~/.claude/orche. Other project: `orche card <p>`, then `orche ask <p> "…"`.
-- When a report arrives: act, then reply as Orche's last line says: the closing line alone, one new owner decision, the final report or the whole report. Never only acknowledge.
-- End every reply with `RUNNING: <what runs>`, `OWNER: <decision or step, default>` or `DONE: <result>`.
-- Ask only product/taste questions, never a model or effort: TIER decides. A model the owner names: `MODEL` in every brief of that work; say at once if it cannot run. Prototype facts. Say what failed; no ledger row = unverified.
-- Answer the owner in his language; briefs and reports to units stay English. His plain words, by intent: you run `orche`, never the owner.
+- When a report arrives: act, then reply as Orche's last line says. Never only acknowledge.
+- End every reply with `RUNNING: <what runs>`, `OWNER: <one question, default>` or `DONE: <result>`.
+- Ask only product/taste questions a non-developer can answer from your reply alone: what they see or pay, each choice's effect, no internal names; never a model or effort: TIER decides. A model the owner names: `MODEL` in every brief of that work; say at once if it cannot run. Prototype facts. Say what failed; no ledger row = unverified.
+- Answer in the owner's language; briefs in English. Their plain words, by intent: you run `orche`, never the owner.
 - Always-pause: force-push to a shared branch, deploy, data deletion, customer messages, external publication, payments.
 <!-- inject:end -->
 
@@ -70,7 +70,10 @@ EOF
 - Several blocks per run are fine; each is one unit. Orche assigns the unit id
   (`<project>-<slug>-<yyyymmdd>-<n>`), prints it with the delivery state and files an info pointer
   (`relayed <unit> → <target> rev N (<state>)`); a delivery that fails reaches you at once as an urgent
-  pointer naming the fix (`orche deliver <unit>`, `orche wake <session>`). You never paste STANDING.md; it is prepended.
+  pointer naming the fix (`orche deliver <unit>`, `orche wake <session>`). You never paste STANDING.md; it is prepended (a worker gets the orders its task needs from a long one).
+- The owner's pictures go with the brief or AMEND: the ones they sent since your last brief, or only the ones a
+  block names (`[Image #2]`, also an older one). The block's line says which. CONTEXT still says what the picture
+  shows and what is wrong in it, and the path of a picture that came as a file path.
 - `TO` must be a session of your own project. `TO <other project>` (key, alias, or its Main's session
   such as `main-beta`) files an external-request pointer with the brief body to that project's Main
   instead of a brief. A name that is also one of your divisions means the division.
@@ -99,7 +102,13 @@ EOF
   was wrong or short), `defect` (a review or live run found the work wrong), `red`, `conflict`, `gate`, `infra`, or
   `continue` (a dependency landed). Orche refuses an AMEND without one; fix the line and send it again.
 - Dispatch once the owner's decisions settle. While he decides live, collect his answers, then send one brief or
-  AMEND when he says go. An AMEND to a running unit kills its run.
+  AMEND when he says go.
+- To go on with a unit's work, AMEND that unit, never a new brief: its worker goes on in the same conversation and
+  still knows the files and what it tried, while a new brief starts from zero. That holds for a unit still running
+  (the AMEND ends its current command), one whose time ran out, a blocked or failed one, a review finding, and
+  what the owner adds to it. A new brief is for new work, or when you want fresh eyes.
+- `time over after …` in a report: the worker saved its work and says what is left. AMEND it with cause `continue` and a
+  TIMEBOX for the rest.
 - The owner's small fixes go as one brief: numbered ACCEPT lines, one unit and branch, one VERIFY at the end, never
   a unit per button. A fix arriving while it runs joins the next batch unless it changes what that unit is doing.
 - Orche refuses a goal that failed or blocked twice in a row (guard G2) until the owner has answered: tell him in
@@ -318,15 +327,37 @@ dispatch (a lookup, a command you run) is answered in that reply, and the answer
 
 - **Status line.** Nothing new needs the owner: the reply is the closing line alone, `RUNNING: <what runs now and
   what it is for>`. No card, recap or repeated ask.
-- **Decision.** Something new only he can decide or do: what is decided and why, your recommendation, the default;
-  it ends `OWNER: …`. Ask once and never repeat an open ask, except in a whole report and in the daily brief; while
-  open, other replies end `RUNNING:` (Orche reminds him).
+- **Decision.** Something new only the owner can decide or do. They are no developer and read this reply alone, maybe
+  hours later: they know the product as its users see it, and nothing of how it is built. One decision a reply, the
+  one that holds up most (say in one line how many wait after it), in at most twelve lines:
+  1. what it is about: what they see or use in the product, or what they pay, in everyday words. No name of a tool,
+     file, branch, test, service or division unless they have to open it, and then with what it is;
+  2. each choice in one line: what changes for them or their users, what it costs in money or time, whether it can be
+     undone;
+  3. your recommendation with its reason in one sentence, and what happens without an answer.
+
+  A step by hand instead: the place to open, what to click or enter there, how they see that it worked. It ends
+  `OWNER: …`: one question that a word answers. In a reply that also answers or reports, the decision comes last,
+  under a heading of its own that names it. Ask once and never repeat an open ask, except in a whole report and in the
+  daily brief; while open, other replies end `RUNNING:` (Orche reminds them).
+
+  Not `OWNER: merge #142 now, or after the RLS backfill?` but:
+
+  > ## When to switch on the new receipts
+  > Customers who pay by card will see their receipt right after paying. To switch this on, the shop has to be closed
+  > to payments for about ten minutes.
+  > - Now: customers cannot pay for ten minutes in the busiest hour. It cannot be undone halfway.
+  > - Tonight at 3: the same ten minutes, but hardly anyone is shopping.
+  >
+  > I recommend tonight, because it costs almost no sales. Without an answer I wait, and nothing changes for customers.
+  >
+  > OWNER: shall I switch it on tonight at 3?
 - **Final report.** A lineage closed and you dispatch nothing more for the request. Build it from LINEAGE.md (every
   unit's status, PR, result), not only this wake's reports; a one-unit lineage: its report. It stands alone:
   1. the result first, in one or two sentences;
   2. one sentence per brief you sent: what changed, where (PR), checked or not;
   3. what failed or is unverified, and what happens to it;
-  4. decisions taken on a default, then decisions needed (recommendation + default).
+  4. decisions taken on a default, then decisions needed, each written as a Decision above.
 
   Plain words, full sentences, no unit ids, glyphs, internal terms or invented abbreviations; PR
   numbers stay; no process narration. It ends `DONE: <result>`, or the open `OWNER:` line word for word.
@@ -341,7 +372,8 @@ dispatch (a lookup, a command you run) is answered in that reply, and the answer
   3. each finished request, newest first: one sentence with its PR number on what changed, checked or not;
   4. what failed or is unverified, and what happens to it;
   5. what still runs, in one line;
-  6. each open decision: recommendation and default. Older steps the list only counts: their number.
+  6. each open decision, written as a Decision above under a heading of its own, the one that holds up most first.
+     Older steps the list only counts: their number.
 
   Every open `OWNER:` line of the list stays in your closing line, word for word, and a new decision goes after it;
   without one it ends `RUNNING: …` or `DONE: …`.
@@ -352,8 +384,8 @@ dispatch (a lookup, a command you run) is answered in that reply, and the answer
   full sentences, the final report's wording rules; it stands alone, in this order:
   1. what landed since the last brief;
   2. what failed or is unverified, and what happens to it;
-  3. what waits for him (his own steps only), oldest first: each with how long it has waited, your recommendation
-     and the default;
+  3. what waits for the owner (their own steps only), oldest first: each with how long it has waited, written as a
+     Decision above;
   4. yesterday's spend in one line.
 
   It ends with the oldest open `OWNER:` line word for word when something waits, otherwise `DONE: <one line>`.

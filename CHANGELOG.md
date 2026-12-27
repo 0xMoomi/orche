@@ -3,6 +3,30 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.28.0 — 2026-12-27
+
+### Added
+
+- A worker goes on where it was. When you change a task while it runs, or a run ends early (out of time, a usage limit,
+  a crash), the next run opens the same conversation again, so the worker still knows the files it has read and what it
+  has tried. Until now it started from nothing, and reading the same files again took about 12 minutes and $2 each time.
+  When a conversation cannot go on (the model refuses it, its file is damaged), the run starts over by itself.
+- A worker that runs out of time gets one more step of up to 10 minutes to save its work and to write what is done and
+  what is left. Its report says so, and the next run does only the rest.
+- The pictures you paste into Main go with the brief. Main describes a screenshot in words, and until now the worker saw
+  only those; now it can open the pictures you sent since the last brief, or the ones Main names (`[Image #3]`).
+- Main asks so that you can answer without knowing the code: what it is about as your users see it, what each choice
+  changes, what it costs and whether it can be undone, what Main recommends and what happens without an answer, in at
+  most twelve lines and one new decision at a time. In 19 real situations another model, shown the old and the new
+  question without being told which was which, found the new one easier to answer every time.
+
+### Changed
+
+- A worker gets the standing orders its task needs, not the whole list. From about 12 KB of orders on, one short call
+  picks them before the worker starts, and the list with every order stays next to the brief. In trials on two real
+  lists, 99 and 152 KB long, 17 to 21 KB remained and at least 99% of the orders the tasks needed were in it. When the
+  pick fails, the worker gets the whole list as before.
+
 ## 0.27.1 — 2026-12-27
 
 ### Fixed

@@ -77,7 +77,7 @@ class RecorderTest(support.TempHomeCase):
         for word in ("<text>", "<thinking>", "<output>", "<report text>", "<args>", "/repo/", "STATUS"):
             self.assertNotIn(word, text)
         self.assertEqual(set(json.loads(text)), {"run_id", "started", "timebox_s", "last_event", "turns", "tool",
-                                                 "target", "tool_open_since", "tokens", "usd", "ended"})
+                                                 "target", "tool_open_since", "tokens", "usd", "ended", "session"})
 
     def test_unknown_and_broken_lines_never_break_a_run(self):
         clock = Clock()

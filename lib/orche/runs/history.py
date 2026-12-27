@@ -2,7 +2,7 @@
 `unrun`, `lost`), each one O_APPEND write:
 `{unit, rev, to, model, vendor, effort, status, stop_reason, cost_usd, num_turns, started, finished, kind}`;
 a run with an escalation or a finishing continuation writes one line per attempt (`kind` work / escalation /
-finish; ladder.py, runs/job.py).
+finish; ladder.py, runs/job.py), one that left a conversation which could not go on also that call (`resume`).
 Readers: the spend cap (G4) and the run cap (G5) in flow.guard. A corrupt line is skipped.
 
 A run whose worker started but left no cost figure (killed, timed out, crashed, Codex without a

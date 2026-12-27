@@ -27,6 +27,10 @@ brief's VERIFY itself (verify.py: the queue's tracked-script steps, a heavy slot
 Otherwise it is `info` "unverified: … (<reason>)". From any other target it is filed as `done`,
 as `orche report done` would.
 
+A unit that ran before goes on in the conversation it had (resume.py): its first call resumes that one, told only what
+changed. An attempt that ran out of its TIMEBOX or its turns is resumed once more to save its work and say what is
+left (_wrap_up).
+
 A Claude attempt that ended normally but unverified (no STATUS line, or a done-gate gap) gets one
 finishing continuation before anything climbs or files (_finish): the same session resumed
 (`--resume`, FINISH_TURNS turns, FINISH_PROMPT naming the gap; a failed VERIFY adds the step and the
@@ -62,9 +66,9 @@ A Codex run is filed from its final message as a Claude run is (STATUS line, OWN
 event at all (codex missing, broken, or exiting at once) is `blocked` with CODEX_OWNER, the one
 step only the owner can take — never re-run on Claude (§5.6).
 
-Spend (§7.3): a run whose worker started but left no cost figure (killed, timed out, crashed, Codex
-without a completed turn) records history.reserve() as `cost_usd` (`usage` null), so G4 counts it;
-filing.lost does the same for a lost run. A worker that never started records no cost.
+Spend (§7.3): a Claude call that left no cost figure (killed, timed out) counts what its progress record saw it
+use; without one, and for a Codex run without a completed turn, history.reserve() is the `cost_usd` (`usage` null),
+so G4 counts it; filing.lost does the same for a lost run. A worker that never started records no cost.
 
 Progress (runs/progress.py): a Claude worker streams (`stream-json`); every line reaches the run's
 progress.Recorder as it arrives, which keeps PROGRESS.json (facts only) next to RUN.json, named in the lock,
@@ -82,6 +86,7 @@ Staff starts with CHANGED_LINE (at most CHANGED_SHOWN paths, then "and N more") 
 `errand changed unit=<u> files=<n>` is logged; nothing is reverted. No git repository or a git error: no
 check.
 """
+import functools
 import math
 import os
 import re
@@ -93,7 +98,7 @@ from pathlib import Path
 from .. import (brief, codex, config, donegate, errand, headless, intake, ladder, log, mask, paths, procs,
                 publish, registry, roster, runs, shell, templates, units, util, vendors)
 from ..flow import usage as holds
-from . import filing, history, progress, verify
+from . import filing, history, orders, progress, resume, verify
 
 EXIT_OK, EXIT_USER, EXIT_NOT_FOUND, EXIT_BLOCKED, EXIT_DUPLICATE, EXIT_UNFILED = 0, 1, 2, 3, 4, 5
 OPUS = "claude-opus-5-6"
@@ -122,10 +127,16 @@ CHANGED_LINE = "CHANGED PROJECT FILES: "   # an errand that changed the checkout
 CHANGED_SHOWN = 5
 FINISH_TURNS = 8
 FINISH_MIN_S = 60       # TIMEBOX left below which no finishing continuation starts
+WRAP_TURNS, WRAP_S = 15, 10 * 60    # the last step of a run whose time (or turns) are over: save and say what is left
+LEFT = "resume"         # the kind of a paid call whose conversation could not go on; the run then starts fresh
 FINISH_PROMPT = ("Your run ended without a valid completion: {gap}. Do only the closing steps your brief requires "
                  "(commit, when your brief allows commits and you changed files; ledger row from your VERIFY output; "
                  "REPORT.md; the final STATUS line). Start no new work. "
                  "If you cannot finish, end with STATUS: blocked and one OWNER line.")
+WRAP_PROMPT = ("[orche] Your time is over ({limit}); a command that was still running was ended. Start nothing new. "
+               "Save what you have (commit it when your brief allows commits), then write your final message: what is "
+               "done, what is not, and the next step for each open point. Finish with the STATUS line: `done` only "
+               "when ACCEPT is met, else `failed`; the first summary line says how far you got.")
 _TIMEBOX = re.compile(r"(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)(?![a-z])", re.IGNORECASE)
 
 
@@ -156,6 +167,8 @@ class Job:
     pin_note: str = ""       # why a MODEL pin no longer runs (ladder.pin_error at run time): the rung runs
     team: str = ""           # the team plugin the project declares (registry.team): a gated done publishes nothing
     plugin: Path = None      # that plugin's folder when installed for this user: its rules and gates reach the worker
+    orders: list = None      # the numbers of the standing orders its prompt carries (orders.pick); None: all
+    orders_note: str = ""    # that line of a cut prompt
     porcelain: frozenset = None   # an errand's `git status --porcelain` before its attempts (_porcelain), else None
 
     @property
@@ -355,7 +368,7 @@ def prompt(job, cfg) -> str:
     first gets the persona body under `## Your role` (Claude reads the file through
     --append-system-prompt-file; AGENTS.md would dirty the tree) and, unless its sandbox is
     danger-full-access, templates/run/codex-sandbox.md after the footer."""
-    text = job.text.rstrip("\n")
+    text = "\n\n".join(x for x in (job.text.rstrip("\n"), job.orders_note) if x)
     context = context_block(intake.read_context(job.context, cfg)) if job.context is not None else ""
     if context:
         text += "\n\n" + context.rstrip("\n")
@@ -364,19 +377,24 @@ def prompt(job, cfg) -> str:
         text += "\n\n" + rules
     if job.sync_note:
         text += "\n\n" + job.sync_note
-    if job.kind == errand.KIND:     # a Staff errand: its own footer, files only in its unit folder
-        footer = templates.load(errand.FOOTER, UNIT=job.unit_dir)
-    else:
-        footer = templates.load("run/footer.md", WORKTREE=job.worktree,
-                                COMMIT=templates.load("run/commit-gated.md" if job.gated else "run/commit.md"))
     if job.vendor == vendors.CODEX:
         role = persona_body(job.persona)
         if role:
             text = f"## Your role\n{role}\n\n{text}"
-        if sandbox_of(cfg) != "danger-full-access":
-            footer += "\n" + templates.load("run/codex-sandbox.md", WORKTREE=job.worktree, UNITS=job.unit_dir.parent,
-                                             HOME=paths.orche_home())
-    return text + "\n\n## Runner\n" + footer + "\n"
+    return text + "\n\n" + footer(job, cfg)
+
+
+def footer(job, cfg) -> str:
+    """The prompt's last part, `## Runner`: how to work, commit and report (an errand has its own)."""
+    if job.kind == errand.KIND:     # a Staff errand: files only in its unit folder
+        text = templates.load(errand.FOOTER, UNIT=job.unit_dir)
+    else:
+        text = templates.load("run/footer.md", WORKTREE=job.worktree,
+                              COMMIT=templates.load("run/commit-gated.md" if job.gated else "run/commit.md"))
+    if job.vendor == vendors.CODEX and sandbox_of(cfg) != "danger-full-access":
+        text += "\n" + templates.load("run/codex-sandbox.md", WORKTREE=job.worktree, UNITS=job.unit_dir.parent,
+                                       HOME=paths.orche_home())
+    return "## Runner\n" + text + "\n"
 
 
 def status_of(result) -> tuple:
@@ -567,10 +585,13 @@ def adapter(call):
 
 
 def preview(reg, unit, cfg) -> Preview:
-    """What execute would run, for the dry run; writes nothing. Raises runs.RunError, or what
-    call_for / the vendor's argv raise."""
+    """What execute would run, for the dry run (its first call: a unit that goes on resumes); writes nothing.
+    Raises runs.RunError, or what call_for / the vendor's argv raise."""
     job = resolve(reg, unit, cfg)
     call = call_for(job, cfg, procs.run_id(job.unit, "<started_ns>"))
+    was = resume.past(job, call.model)
+    if was is not None:
+        call = replace(call, resume=str(was.file))
     return Preview(job, call, adapter(call).argv(call, cfg))
 
 
@@ -734,11 +755,17 @@ class _Try:
     def timed_out(self) -> bool:
         return self.res.error is not None and not self.res.killed and self.res.code != 127
 
+    @property
+    def over(self) -> bool:
+        """It ran out of its TIMEBOX or its turns."""
+        return self.timed_out or self.res.data.get("subtype") == "error_max_turns"
+
 
 def _attempt(reg, job, call, cfg, lock, since, stop, head_before, text, kind="work", prior=None, prog=None) -> _Try:
     """Run the worker once with `text` on stdin and decide its outcome. `prior`: the resumed session's
-    total so far (a finish), taken off this call's reported total. `prog`: the run's progress.Recorder,
-    fed every stream line of a Claude call."""
+    total so far, taken off this call's reported total. `prog`: the run's progress.Recorder,
+    fed every stream line of a Claude call; a call that left no cost figure (killed, timed out) counts what
+    the recorder saw it use. The run's lock says until when this call may run (runs.update, `lasts`)."""
     started = util.now_iso()
     extra, named = {}, {}
     if prog is not None and isinstance(call, headless.Call):
@@ -747,7 +774,7 @@ def _attempt(reg, job, call, cfg, lock, since, stop, head_before, text, kind="wo
     res = adapter(call).run(
         call, text, cfg, stop=stop,
         should_stop=lambda: runs.stop_requested(job.project, job.unit, since),
-        on_start=lambda pid: runs.update(lock, child_pid=pid, pgid=pid, **named), **extra)
+        on_start=lambda pid: runs.update(lock, lasts=call.timeout, child_pid=pid, pgid=pid, **named), **extra)
     finished = util.now_iso()
     stop_at = runs.marker_time(job.project, job.unit)
     stopped = res.killed and stop_at is not None and stop_at >= since
@@ -767,9 +794,12 @@ def _attempt(reg, job, call, cfg, lock, since, stop, head_before, text, kind="wo
         if failed is not None:
             status, summary = "info", f"unverified: {verify.gap(failed)}\n{summary}".rstrip()
     cost = history.cost(res, started, finished, cfg, ran=not dead)     # the worker ran, its cost unknown: §7.3
+    own = prog.own if prog is not None else None
+    if res.cost_usd is None and own is not None:
+        cost = round(own, 4)
     usage = res.usage if cost is res.cost_usd else None
     if prior is not None and cost is res.cost_usd and isinstance(cost, (int, float)):
-        cost, usage = round(max(0.0, cost - prior), 4), None
+        cost, usage = round(own if own is not None else max(0.0, cost - prior), 4), None
     return _Try(kind, call, started, finished, res, stopped, stop_at, dead, owner, status, summary, head, cost, usage,
                 failed)
 
@@ -806,18 +836,26 @@ def _hold_of(job, cfg, tries) -> tuple:
 
 
 def _finish(reg, job, call, cfg, lock, since, stop, head_before, tries, recipient, before, prog=None):
-    """The one finishing continuation of the last attempt in `tries`, or None when it does not qualify:
-    a Claude call that ended normally (no error, exit 0, not stopped, timed out, at its turn cap or at a
-    usage limit) and was decided `unverified`, with a session id, no pointer of the worker's own, no
-    STOP, at least FINISH_MIN_S of the TIMEBOX left and G4 not hit."""
+    """The one finishing continuation of the last attempt in `tries`, or None when it does not qualify: a Claude
+    call with a session id, not stopped, no pointer of the worker's own, no STOP, that ran out of its TIMEBOX or
+    its turns (_wrap_up), or that ended normally (no error, exit 0, not at a usage limit) and was decided
+    `unverified`, with at least FINISH_MIN_S of the TIMEBOX left and G4 not hit. An attempt that went on in the
+    unit's conversation named its file; so does this call (its id is known in one config folder only)."""
     t = tries[-1]
     res = t.res
-    if (not isinstance(call, headless.Call) or t.kind == "finish" or t.status != "info"
-            or not str(t.summary).startswith("unverified:") or t.stopped or t.dead or t.timed_out
-            or res.error is not None or res.code or res.is_error or holds.is_limit(res.limit_text, cfg)
-            or res.data.get("subtype") == "error_max_turns" or res.session_id is None
+    talk = prog.session if prog is not None else {}
+    sid = res.session_id or talk.get("id")
+    if (not isinstance(call, headless.Call) or t.kind == "finish" or t.stopped or t.dead or sid is None
             or filing.worker_pointers(recipient, job.unit, job.to) - before
             or stop.signum is not None or runs.stop_requested(job.project, job.unit, since)):
+        return None
+    go_on = functools.partial(_attempt, reg, job, cfg=cfg, lock=lock, since=since, stop=stop, head_before=head_before,
+                              kind="finish", prior=_dollars(res.cost_usd, talk.get("spent")), prog=prog)
+    call = replace(call, resume=t.call.resume or sid)
+    if t.over:
+        return _wrap_up(job, replace(call, max_turns=WRAP_TURNS, timeout=WRAP_S), t, go_on)
+    if (t.status != "info" or not str(t.summary).startswith("unverified:") or res.error is not None or res.code
+            or res.is_error or holds.is_limit(res.limit_text, cfg)):
         return None
     began = units.parse_iso(tries[0].started)
     left = call.timeout - ((units.now() - began).total_seconds() if began is not None else 0)
@@ -829,10 +867,28 @@ def _finish(reg, job, call, cfg, lock, since, stop, head_before, tries, recipien
         return None
     gap = str(t.summary).splitlines()[0].removeprefix("unverified:").strip()
     log.log("hooks", f"runner: {job.unit}: ended unverified ({gap}); resuming once to finish")
-    more = replace(call, resume=res.session_id, max_turns=FINISH_TURNS, timeout=left)
-    prior = res.cost_usd if isinstance(res.cost_usd, (int, float)) and not isinstance(res.cost_usd, bool) else None
     text = FINISH_PROMPT.format(gap=gap) + (verify.prompt_tail(t.verify) if t.verify else "")
-    return _attempt(reg, job, more, cfg, lock, since, stop, head_before, text, kind="finish", prior=prior, prog=prog)
+    return go_on(call=replace(call, max_turns=FINISH_TURNS, timeout=left), text=text)
+
+
+def _dollars(*values):
+    """The first of `values` that is a number, else 0.0."""
+    return next((float(v) for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)), 0.0)
+
+
+def _wrap_up(job, call, t, go_on):
+    """The time or the turns of attempt `t` are over: the same worker saves its work and says what is done and what
+    is left, in a short call of its own (WRAP_S, WRAP_TURNS). Not held back by G4: it keeps what was
+    already paid for. What it says is the unit's report; unless that is a done, its first line says the time is over,
+    and one that proves nothing (`unverified`) is a failed run, as every run out of time was."""
+    turns = t.res.data.get("num_turns")
+    limit = f"{turns} turns" if not t.timed_out and turns else progress.minutes(job.timebox_s)
+    log.log("hooks", f"runner: {job.unit}: time over after {limit}; resuming once to save the work")
+    more = go_on(call=call, text=WRAP_PROMPT.format(limit=limit))
+    if more.status != "done" and not more.stopped:
+        more.status = "failed" if more.status == "info" else more.status
+        more.summary = f"time over after {limit}: {more.summary}"
+    return more
 
 
 def _run_locked(reg, job, call, cfg, lock, since, stop) -> tuple:
@@ -842,26 +898,29 @@ def _run_locked(reg, job, call, cfg, lock, since, stop) -> tuple:
     raw = timebox_raw(job.timebox)
     if raw is not None and raw > MAX_TIMEBOX_S:
         log.log("hooks", f"runner: {job.unit}: TIMEBOX {job.timebox!r} capped at {MAX_TIMEBOX_S // 3600}h")
-    head_before = shell.git_head(job.worktree)
+    head_before = at = shell.git_head(job.worktree)
     if job.kind == "feat":     # R28: start in sync with the base; head_before is read after the merge
         job.sync_note = publish.sync(job.worktree, publish.base(job.root or job.worktree, cfg, job.worktree, job.project)) or ""
         head_before = shell.git_head(job.worktree)
     filing.set_aside_report(job.unit_dir)
     recipient = filing.recipient(reg, who(job, call))
     before = filing.worker_pointers(recipient, job.unit, job.to)
+    was = resume.past(job, call.model)     # read before this run's progress record replaces it
+    orders.pick(job, cfg, was, stop=stop, should_stop=lambda: runs.stop_requested(job.project, job.unit, since))
     if stop.signum is not None or runs.stop_requested(job.project, job.unit, since):
-        return _not_started(reg, job, since, stop)      # STOP/SIGTERM before claude started
+        return _not_started(reg, job, since, stop)      # STOP/SIGTERM before the worker started
     if job.kind == errand.KIND:
         job.porcelain = _porcelain(job.worktree)
     _audit(job, cfg)
-    base_prompt = prompt(job, cfg)
-    prog = _recorder(job, call, lock)
+    if was is not None:
+        head_before = was.began(at, head_before)
+    prog, tries = _recorder(job, call, lock, head_before, was), []
     try:
-        tries = _attempts(reg, job, call, cfg, lock, since, stop, head_before, base_prompt, recipient, before, prog)
+        tries = _attempts(reg, job, call, cfg, lock, since, stop, head_before, was, recipient, before, prog)
+        return _file(reg, job, cfg, since, head_before, tries, recipient, before)
     finally:
         if prog is not None:
-            prog.close()
-    return _file(reg, job, cfg, since, head_before, tries, recipient, before)
+            prog.close(*((tries[-1].status, tries[-1].head) if tries else ()))
 
 
 def _porcelain(where):
@@ -893,22 +952,53 @@ def _changed(job) -> str:
     return CHANGED_LINE + ", ".join(found[:CHANGED_SHOWN]) + more
 
 
-def _recorder(job, call, lock):
+def _recorder(job, call, lock, head_before=None, was=None):
     """The run's progress.Recorder (a Claude call only; the lock's `progress` names its file once claude is up), else None; a
     record that cannot be started is no reason to fail the run."""
     if not isinstance(call, headless.Call):
         return None
     try:
         return progress.Recorder(job.unit_dir / progress.FILE, runs.run_id_of(lock), util.now_iso(),
-                                 job.timebox_s, call.model, project=job.project)
+                                 job.timebox_s, call.model, project=job.project,
+                                 session=resume.facts(job, head_before, was))
     except Exception as exc:  # noqa: BLE001 - progress is a view, never a reason to fail
         log.log("hooks", f"runner: {job.unit}: no progress record ({type(exc).__name__}: {exc})")
         return None
 
 
-def _attempts(reg, job, call, cfg, lock, since, stop, head_before, base_prompt, recipient, before, prog) -> list:
-    """The worker calls of the run: the first, its finishing continuation (_finish), then the one escalation."""
-    tries = [_attempt(reg, job, call, cfg, lock, since, stop, head_before, base_prompt, prog=prog)]
+def _go_on(reg, job, call, cfg, lock, since, stop, head_before, was, prog):
+    """The first call of a unit that goes on in its conversation `was` (runs/resume.py), or None. A conversation that
+    answers with an error before it did anything (its file is damaged, the API no longer takes it, the model refuses
+    it) does so every time: the unit then starts fresh, in this run (None, or kind LEFT when the call was paid for).
+    One that hung until the time was over leaves that to the next run."""
+    if was is None:
+        return None
+    t = _attempt(reg, job, replace(call, resume=str(was.file)), cfg, lock, since, stop, head_before,
+                 resume.prompt(job, was, footer(job, cfg)), prior=was.spent, prog=prog)
+    used, idle = prog is None or bool(prog.session), prog is not None and prog.rec["tool"] is None
+    if ((not used and t.res.code or idle and t.res.is_error) and t.res.error is None
+            and not holds.is_limit(t.res.limit_text, cfg)):
+        log.log("hooks", f"runner: {job.unit}: conversation {was.id} cannot go on ({t.res.problem}); starting fresh")
+        prog.facts = resume.facts(job, head_before)
+        if not used:
+            return None
+        prog.forget()
+        t.kind = LEFT
+        return t
+    if not used and t.timed_out:
+        prog.forget()
+    log.log("events", f"run continued unit={job.unit} to={job.to} rev={job.rev} had={was.rev} after={was.end}")
+    return t
+
+
+def _attempts(reg, job, call, cfg, lock, since, stop, head_before, was, recipient, before, prog) -> list:
+    """The worker calls of the run: the first (it goes on in the unit's conversation when there is one), its
+    finishing continuation (_finish), then the one escalation."""
+    base_prompt = prompt(job, cfg)
+    first = _go_on(reg, job, call, cfg, lock, since, stop, head_before, was, prog)
+    tries = [first] if first is not None else []
+    if first is None or first.kind == LEFT:
+        tries.append(_attempt(reg, job, call, cfg, lock, since, stop, head_before, base_prompt, prog=prog))
     more = _finish(reg, job, call, cfg, lock, since, stop, head_before, tries, recipient, before, prog)
     if more is not None:
         tries.append(more)
@@ -916,8 +1006,7 @@ def _attempts(reg, job, call, cfg, lock, since, stop, head_before, base_prompt, 
     limited = holds.is_limit(t.res.limit_text, cfg)      # §8.5: a usage limit holds the unit; no climb
     if (not limited
             and ladder.escalate(cfg, job.tier, bool(job.pinned), t.status, t.summary, stopped=t.stopped,
-                                timed_out=t.timed_out, turn_cap=t.res.data.get("subtype") == "error_max_turns",
-                                dead=t.dead)
+                                over=any(x.over for x in tries), dead=t.dead)
             and not filing.worker_pointers(recipient, job.unit, job.to) - before
             and stop.signum is None and not runs.stop_requested(job.project, job.unit, since)):
         capped = _spend_hit(job, cfg, tries)      # G4 before the paid escalation attempt
@@ -990,9 +1079,11 @@ def _file(reg, job, cfg, since, head_before, tries, recipient, before) -> tuple:
         util.write_json(job.unit_dir / "RUN.json", record)
     except OSError as exc:
         raise filing.FilingError(f"RUN.json: {exc}") from exc
-    for x in tries:       # the model calls: one history line each
+    for x in tries:       # the model calls: one history line each, with its own stop reason unless a hold ended the run
         history.attempt(job.project, job.rev, unit=job.unit, to=job.to, model=x.call.model, effort=x.call.effort, res=x.res, started=x.started,
-                        finished=x.finished, status=x.status, kind=x.kind, cfg=cfg, stop_reason=record["stop_reason"],
+                        finished=x.finished, status=x.status, kind=x.kind, cfg=cfg,
+                        stop_reason=record["stop_reason"] if x is t or hold is not None else stop_reason_of(
+                            x.res.data, x.res.failure, x.stopped, timed_out=x.timed_out),
                         ran=not x.dead, spent=x.cost)
     if worker_filed:
         log.log("hooks", f"runner: {job.unit}: the worker filed its own pointer; the runner files none")

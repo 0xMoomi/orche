@@ -117,12 +117,12 @@ def header(cfg, base, tier, pin=None) -> str:
     return f"{r.model} ({tier if tier in brief.TIERS else 'standard'} rung; ceiling {base})"
 
 
-def escalate(cfg, tier, pinned, status, summary, *, stopped=False, timed_out=False, turn_cap=False,
-             dead=False) -> bool:
-    """True when a mechanical work attempt that ended so re-runs once at the standard rung."""
+def escalate(cfg, tier, pinned, status, summary, *, stopped=False, over=False, dead=False) -> bool:
+    """True when a mechanical work attempt that ended so re-runs once at the standard rung (`over`: it ran out of
+    its TIMEBOX or its turns)."""
     if not cfg["ladder"]["escalate"]:
         return False
-    if tier != "mechanical" or pinned or stopped or timed_out or turn_cap or dead:
+    if tier != "mechanical" or pinned or stopped or over or dead:
         return False
     return status == "failed" or (status == "info" and str(summary).startswith("unverified"))
 
