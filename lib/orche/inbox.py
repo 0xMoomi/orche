@@ -1,4 +1,5 @@
 """Inbox pointers: ORCHE_HOME/inbox/<session>/<ISO-ts>-<unit>.json (write, post, list, drain)."""
+import contextlib
 import datetime as _dt
 import hashlib
 import json
@@ -69,6 +70,9 @@ DAILY_LINE = ("For the daily brief above (unit daily-brief) write the daily brie
 DAILY_WHOLE = ("The daily brief above (unit daily-brief) belongs in this one report: take in what it says landed and "
                "failed, what is held or stalled and how long each open decision has waited, with yesterday's spend in "
                "one line.")   # with WHOLE_LINE
+# Added to any order line when a pointer shown is news for the owner that no unit reported (addons.note `tell`).
+TELL_LINE = ("A report marked TELL THE OWNER is news they have not had, and no unit of yours sent it: whatever else this "
+             "turn is, your reply says in plain words what is new in it, the result first, before the closing line.")
 # How a prompt starts that nobody typed: Orche's own lines, Claude Code's note of a finished background task and a
 # message from another Claude session. (Text the owner pastes comes in its own tag, <pasted_content …>.)
 UNTYPED = ("[orche]", "<task-notification>", "<cross-session-message")
@@ -93,8 +97,8 @@ TRUNCATED = "[…truncated]"
 # characters, so the inbox block fits BUDGET: report bodies go first, the instruction lines never.
 BUDGET = 9500
 BODY_MAX = 1800                         # characters of one inlined REPORT.md
-LINEAGE_MAX = 4000                      # characters of one inlined LINEAGE.md (the request's record)
-BODY_FILES = ("LINEAGE.md", "REPORT.md", "REPLY.md")   # REPLY.md: Main's reply forwarded to Staff (errand)
+LINEAGE_MAX = 4000                      # characters of one inlined LINEAGE.md (the request's record) or REPLY.md
+BODY_FILES = ("LINEAGE.md", "REPORT.md", "REPLY.md")   # REPLY.md: a Main's whole reply (to Staff: errand; an add-on's)
 NEVER_HELD = ("dispatch", "runner", "staff", "main")    # `via` values never held (errand.VIA_STAFF, VIA_MAIN)
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
@@ -311,7 +315,8 @@ def overdue(r, key, now=None) -> tuple:
 
 
 def drain(paths_: list) -> None:
-    """Move delivered pointer files into `<inbox>/.drained/`."""
+    """Move delivered pointer files into `<inbox>/.drained/`. Raises FileNotFoundError at the first one that is gone:
+    whoever moves a pointer has it, so a second taker leaves it alone (errand.forward, staff._items)."""
     for path in paths_:
         path = Path(path)
         dest = path.parent / DRAINED
@@ -344,6 +349,8 @@ def render(items: list, stalled=(), bodies=None, unshown=()) -> str:
                      f"status {_one(p.get('status', '?'))}{' · URGENT' if p.get('urgent') else ''}{mark}")
         if p.get("owner"):
             lines.append("  OWNER STEP: " + _one(p["owner"]))
+        if p.get("tell"):
+            lines.append("  TELL THE OWNER what is new in it")
         if p.get("status") != "external-request":   # a request is no unit's report: no rev, head or row
             lines.append(f"  brief_rev {_one(p.get('brief_rev', '?'))} · head {sha} · ledger_row "
                          f"{'yes' if p.get('ledger_row') else 'no'}")
@@ -363,8 +370,8 @@ def _inlines(path) -> bool:
 
 
 def body(path) -> str | None:
-    """A REPORT.md or LINEAGE.md as data: masked whole (mask.redact), control characters dropped, cut
-    at BODY_MAX (LINEAGE.md: LINEAGE_MAX) with `[not shown in full: read <path>]`, in a fence no line inside
+    """One of BODY_FILES as data: masked whole (mask.redact), control characters dropped, cut
+    at LINEAGE_MAX (REPORT.md: BODY_MAX) with `[not shown in full: read <path>]`, in a fence no line inside
     can close; None when the path is not an absolute path to one of those or cannot be read."""
     if not _inlines(path):
         return None
@@ -373,7 +380,7 @@ def body(path) -> str | None:
     except OSError:
         return None
     text = _CTRL.sub("", mask.redact(text)[0]).strip()
-    limit = LINEAGE_MAX if Path(str(path)).name == "LINEAGE.md" else BODY_MAX
+    limit = BODY_MAX if Path(str(path)).name == "REPORT.md" else LINEAGE_MAX
     cut = len(text) > limit
     block = util.fence(text[:limit].rstrip() if cut else text, "markdown")
     return block + f"\n[not shown in full: read {_one(path)}]" if cut else block
@@ -388,10 +395,10 @@ def _rank(ptr) -> int:
 
 
 def fit(items: list, stalled=(), room=BUDGET) -> tuple:
-    """(text, shown): render() of `items` within `room` characters. Over it, pointers that are neither
-    urgent nor carry an owner step are left pending from the last one up (they come with the next
-    prompt); then report bodies are added by _rank while they fit. The rest keep their summary and a
-    `report:` path that says the body is not shown."""
+    """(text, shown): render() of `items` within `room` characters. Over it, pointers are left pending from the last
+    one up, those that are neither urgent nor carry an owner step first (they come with the next prompt, and what
+    wakes wakes again when this turn ends); then report bodies are added by _rank while they fit. The rest keep their
+    summary and a `report:` path that says the body is not shown."""
     shown = list(items)
 
     def bare():
@@ -399,9 +406,7 @@ def fit(items: list, stalled=(), room=BUDGET) -> tuple:
 
     while len(bare()) > room and len(shown) > 1:
         k = next((i for i in reversed(range(len(shown)))
-                  if not is_urgent(shown[i][1]) and not shown[i][1].get("owner")), None)
-        if k is None:
-            break
+                  if not is_urgent(shown[i][1]) and not shown[i][1].get("owner")), len(shown) - 1)
         shown.pop(k)
     found, bodies = {}, {}
     for i, (_x, p) in enumerate(shown):
@@ -698,17 +703,25 @@ def _prompt_text(payload, started, r, who, me, budget) -> str:
             order = WHOLE_LINE
     if order and any(x.get("unit") == DAILY_UNIT and x.get("from") == "orche" for _p, x in inject):
         order += " " + (DAILY_WHOLE if listed else DAILY_LINE)    # the daily brief is urgent: always shown (fit)
+    if order and any(x.get("tell") for _p, x in inject):
+        order += " " + TELL_LINE
     if inject:
         held_back = "[orche] inbox: 0000 report(s) left pending for size; they come with the next prompt"
         fixed = len("\n\n".join(t for t in (head, hand, *tail, held_back, order) if t))
         block, shown = fit(inject, _stalled(r, inject, terms), budget - fixed - 4)
-        drain([p for p, _x in shown])
+        for path, _x in shown:
+            with contextlib.suppress(FileNotFoundError):    # its sender took it back in between (an add-on's note)
+                drain([path])
         left = [it for it in inject if it not in shown]
         if left:    # this turn does not tell them: it read the inbox up to the oldest one
             tail.append(held_back.replace("0000", str(len(left))))
             read_at = min([read_at, *(t for p, x in left if (t := pointer_time(p, x)) is not None)])
         if hand and not any(is_handover(x) for _p, x in shown):
             hand = ""    # every handover was left pending for size: it comes with its line next prompt
+    news = [x for _p, x in shown if x.get("tell")] if main else []
+    tell = len(news)
+    if news:
+        unseen.took(who.member.project, news, read_at)
     waiting = len(items) - len(inject)
     if waiting:
         tail.append(f"[orche] inbox: {waiting} note(s) held — FYI from Orche, no action needed; [drain] shows them")
@@ -731,9 +744,12 @@ def _prompt_text(payload, started, r, who, me, budget) -> str:
             rec["staff_only"] = bool(turn.get("staff_only")) and staff_only
         if owed:
             rec["unseen"] = owed
+        if tell:
+            rec["tell"] = tell + (turn.get("tell") or 0)
         if typed and not owner:     # the owner wrote into a turn Orche started: its reply answers them, in Main
             rec.update(asked=True, staff_only=False)
         util.write_json(lineage.turn_path(me), rec)
     elif main:     # after the drain; `at`: every report before it was shown
-        lineage.write_turn(me, owner, named, at=read_at, errands=errands, staff_only=staff_only, unseen=owed)
+        lineage.write_turn(me, owner, named, at=read_at, errands=errands, staff_only=staff_only, unseen=owed,
+                           tell=tell)
     return _within(head, block, "\n\n".join(tail), budget)

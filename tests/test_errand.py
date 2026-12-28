@@ -47,9 +47,10 @@ class ErrandCase(test_runner.RunnerCase):
         return inbox.write(ptr)
 
     def newest(self, session, drained=False):
-        """The pointer written last to `session`'s inbox (file names of one second do not sort by time)."""
+        """The pointer written last to `session`'s inbox. Those of one second are named x, x-2, x-3; two written within
+        one tick of the kernel's clock have the same time."""
         paths = self.inbox(session, drained)
-        return json.loads(max(paths, key=lambda p: p.stat().st_mtime_ns).read_text())
+        return json.loads(max(paths, key=lambda p: (p.stat().st_mtime_ns, len(p.name), p.name)).read_text())
 
     def state(self, unit, now=None):
         return errand.state(registry.load(), self.brief_of(unit), now)

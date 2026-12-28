@@ -434,6 +434,10 @@ _Avoid_: setup note (that is the five-line pointer to Main), onboarding summary.
 
 **Whole report**: Main's reply when Orche's block lists what the owner has not seen (`## The owner has not seen this yet`, `lib/orche/flow/unseen.py`): it covers every line of that list, also what Main already reported, because the owner reads only the newest reply. Seen: the owner typed in Main, or opened its workspace in Orca, after a reply that told it
 
+**News for the owner**: a report in Main's inbox that no unit of the project sent and that the owner has to hear (`addons.note(tell=True)`, marked `TELL THE OWNER`), such as the reply of the same project's Main on another machine. Main's reply always tells it, and it counts as unseen until one did (R-ADDON-5).
+
+**Kept replies**: `flow/<p>/replies.jsonl`, Main's newest replies for a reader outside its window (R-VIS-8).
+
 **Stage**: `building` or `public`; gates the Ops division
 
 **Project card**: `PROJECT_CARD.md`, ≤2K-token summary for other projects

@@ -13,6 +13,8 @@ the prompt hook shows Main that list and asks for one whole report of it (inbox.
 - since: what reported from then on they have not been told in a reply they saw;
 - gap: some turn since then took reports in and told nothing of them, or not all; an answer to the owner's own
   message does not close it, the next whole report does;
+- news [{at, what, path}]: reports that are news for the owner (inbox.TELL_LINE) and that no reply told yet, oldest
+  first: the turn that was shown them ended without one (Esc, an API error) or with a closing line alone (took);
 - looked: the end of the newest reply they saw.
 
 They saw the newest reply when they type in Main (typed), or when the next turn they did not start begins and the
@@ -33,6 +35,7 @@ WINDOW, MARKED = "window.json", "marked"
 LOOK_S = 2.0        # the one Orca call, within the prompt hook's budget
 BEHIND_S = 10       # a prompt this soon after a reply was typed while Main still wrote it (Claude Code holds it)
 MAX_UNREAD = 8      # unread replies remembered, the newest ones
+MAX_NEWS = 24       # news not told yet remembered, the newest ones
 MAX_ROWS = 8        # rows of one section in full, at most
 MAX_NAMED = 24      # finished requests named at all: those past the full rows without their result
 ROOM = 4000         # characters of the whole list: the wake's own reports need the rest of the prompt's budget
@@ -72,8 +75,8 @@ def _read_at(turn):
 
 
 def _took_in(turn) -> bool:
-    """The turn was shown something to tell the owner: reports of a request, or the list (block)."""
-    return bool(turn.get("lineages") or (turn.get("unseen") or {}).get("n"))
+    """The turn was shown something to tell the owner: reports of a request, the list (block) or other news."""
+    return bool(turn.get("lineages") or (turn.get("unseen") or {}).get("n") or turn.get("tell"))
 
 
 def _last(project):
@@ -118,7 +121,26 @@ def begin(project, prev) -> None:
         log.log("hooks", f"unseen: turn of {project}: {type(exc).__name__}: {exc}")
 
 
-def replied(project, turn, lines, tag=None, left=0, staff=False, now=None) -> None:
+def _news(d) -> list:
+    rows = d.get("news") if isinstance(d.get("news"), list) else []
+    return [n for n in rows if isinstance(n, dict) and units.parse_iso(n.get("at"))]
+
+
+def took(project, ptrs, at) -> None:
+    """Main's turn was shown the reports `ptrs`, which are news for the owner, at `at`: kept until a reply tells
+    them (replied). Never raises."""
+    try:
+        if not _here():
+            return
+        d = read(project)
+        new = [{"at": units.iso(at), "what": str(p.get("summary") or ""), "path": str(p.get("report_path") or "")}
+               for p in ptrs]
+        util.write_json(_path(project), {**d, "news": [*_news(d), *new][-MAX_NEWS:]})
+    except Exception as exc:  # noqa: BLE001 - the window record never costs the prompt
+        log.log("hooks", f"unseen: news of {project}: {type(exc).__name__}: {exc}")
+
+
+def replied(project, turn, lines, tag=None, left=0, staff=False, now=None) -> bool:
     """A reply in Main's window ended (the Stop hook). `turn`: the prompt hook's record of its turn (without one
     nothing is recorded); `lines`: its non-blank lines; `tag`: its closing line's; `left`: how many listed pull
     requests it does not name; `staff`: it went to Staff, who tells the owner.
@@ -126,11 +148,11 @@ def replied(project, turn, lines, tag=None, left=0, staff=False, now=None) -> No
     It is unread from now on when it said more than its closing line, or answered the owner in one line. It tells
     everything up to its turn's read time when the prompt hook knew what was unseen (the turn's `unseen`) and it
     left nothing of that out. An answer to the owner's own message is about that message: it tells everything only
-    when nothing else was unseen. Never raises."""
+    when nothing else was unseen. Returns whether it tells everything. Never raises."""
     try:
         at = _read_at(turn)
         if at is None or not _here():
-            return
+            return False
         d, end = read(project), units.iso(now or units.now())
         owed, mine = turn.get("unseen") or {}, turn.get("owner") is False
         answers = not mine or bool(turn.get("asked"))
@@ -141,13 +163,18 @@ def replied(project, turn, lines, tag=None, left=0, staff=False, now=None) -> No
         if said:
             row = {"end": end, "by": "owner" if answers else "orche"}
             d["unread"] = [*([] if whole else _unread(d)), row][-MAX_UNREAD:]
+        if said and lines > 1:      # it told what its turn was shown, and with the list also what was left from before
+            began = units.parse_iso(turn.get("at"))
+            d["news"] = [n for n in _news(d) if not owed.get("n") and began and units.parse_iso(n["at"]) < began]
         if said and whole:
             d.pop("gap", None)
         elif not staff and (said or _took_in(turn)):
             d["gap"] = True
         util.write_json(_path(project), d)
+        return bool(said and whole)
     except Exception as exc:  # noqa: BLE001 - the window record never fails the Stop hook
         log.log("hooks", f"unseen: reply of {project}: {type(exc).__name__}: {exc}")
+        return False
 
 
 def mark(project) -> None:
@@ -295,7 +322,7 @@ def block(reg, project, named=(), now=None, deadline=None, reads=None) -> tuple:
         since, looked = (units.parse_iso(d.get(k)) or last for k in ("since", "looked"))
         if since is None or looked is None:
             return "", None
-        unread, ask = _unread(d), owner.open_ask(project)
+        unread, news, ask = _unread(d), _news(d), owner.open_ask(project)
         reads = reads or lineage.Reads(reg)
         requests = [(name, lineage.effective(reads, lineage.members(reg, project, name, reads)))
                     for name, bs in reads.groups(project).items()
@@ -303,7 +330,7 @@ def block(reg, project, named=(), now=None, deadline=None, reads=None) -> tuple:
         ended, steps = _ended(reads, project, requests, since), _steps(requests, now, ask)
         fresh = [s for s in steps if s[0] >= since]
         asked = units.parse_iso((ask or {}).get("at"))
-        if not (unread or (asked is not None and asked > looked)
+        if not (unread or news or (asked is not None and asked > looked)
                 or any(name not in named for _t, name, _x in [*ended, *fresh])):
             return "", {"n": 0, "prs": []}
         head = [TITLE, DATA, f"The owner last looked at this window at {usage.hhmm(looked, now)}.",
@@ -311,7 +338,10 @@ def block(reg, project, named=(), now=None, deadline=None, reads=None) -> tuple:
         ended = [row for row in ended if not _only_waits(row[2])]
         told = [_reported(*row, now) for row in ended]
         waits = _asked(ask, now) + [f"- asked {usage.hhmm(t, now)}: {step}" for t, _name, step in fresh]
-        sections = [("Reported since, newest first", [full for full, _s in told], 0, [short for _f, short in told]),
+        untold = [f"- {usage.hhmm(units.parse_iso(n['at']), now)} {inbox._one(n['what'])}: read {inbox._one(n['path'])}"
+                  for n in reversed(news)]
+        sections = [("News you have not told them", untold, 0, ()),
+                    ("Reported since, newest first", [full for full, _s in told], 0, [short for _f, short in told]),
                     ("Waits for the owner", waits, len(steps) - len(fresh), ()),
                     ("Still running", _running(reads, project, requests, since, now), 0, ())]
         foot = ([f"Records: {ended[0][2][0][0].root}/.orche/units/<name in brackets>/LINEAGE.md (one unit: REPORT.md)"]
@@ -321,7 +351,7 @@ def block(reg, project, named=(), now=None, deadline=None, reads=None) -> tuple:
             if len(text) <= ROOM:
                 break
         prs = {int(p[1:]) for _t, _n, ms in ended[:upto] for b, _f, _s in ms if (p := lineage.pr_of(b)) != "-"}
-        return text, {"n": len(ended) + len(unread), "prs": sorted(prs)}
+        return text, {"n": len(ended) + len(unread) + len(news), "prs": sorted(prs)}
     except Exception as exc:  # noqa: BLE001 - the list never costs the prompt
         log.log("hooks", f"unseen: list for {project}: {type(exc).__name__}: {exc}")
         return "", None

@@ -6,8 +6,14 @@
 # command runs with the same stdin and its output is printed as it is; else (mode `orche`) Orche's line:
 #   ⎇ branch │ model · effort │ Session: 12% ▓▓▓ ░░░ ░░░ ░░░ ░░░ ░░░ ░░░ → Reset: 09:31 PM │ Weekly: 78% ▓▓▓ ▓▓▓ ▓▓▓ ▓▓▓ ▓▓▓ │░░ ░░░ → Reset: Sun 04:00 PM
 # Each gauge has 21 cells (about 5% each) in seven groups of three; for the week, a group is about a day.
+# Claude Code tells a window its usage only with that window's own answers, and nothing more once the usage has been
+# reset. So the windows of one account share the newest figure (ORCHE_HOME/status/limits-<window>-<account>, one line
+# `<percent> <reset> <when it was told>`), and one that has none of its own shows it: 0% after the reset, until
+# somebody's first answer. Within one reset the usage only grows, so the higher figure is the newer one, except when
+# nobody confirmed it for half an hour and this window has worked since (a larger plan, usage given back).
 # Then the Orche project line: walk up from the session directory to the first `.orche/project` marker
-# and print the cached first line of ORCHE_HOME/status/<project>.line.
+# and print the cached first line of ORCHE_HOME/status/<project>.line; then that of <project>.peer, when an add-on
+# keeps one there: the same project on another machine.
 # Tools: bash 3.2 builtins, git, date; no JSON tool. Never fails loudly: any error prints what it has and exits 0.
 # The inner command runs with ORCHE_STATUSLINE=1; this script started with it set prints nothing (no loop, and
 # the outer run prints the project line once).
@@ -62,19 +68,54 @@
     [ -n "$model" ] && line="${line:+${line}${sep}}${YELLOW}${model}${effort:+ · ${effort}}${RESET}"
 
     now=""
+    account="${CLAUDE_CONFIG_DIR//[!A-Za-z0-9]/-}"   # Claude's settings folder: one sign-in each
+    log=""
+    __re="\"transcript_path\"${__s}:${__s}\"([^\"]*)\""
+    [[ $input =~ $__re ]] && log="${BASH_REMATCH[1]}"
     levels=(22 28 34 100 142 178 172 166 160 124)
+    # __newest <json key> <window seconds>: pct and reset (of __window) become the newest any window was told.
+    __newest() {
+      local file="${ORCHE_HOME:-$__here}/status/limits-$1${account:+-$account}" told="" until="" at=""
+      [ -f "$file" ] && IFS=' ' read -r told until at < "$file"
+      case "$told" in ''|*[!0-9]*) until="" ;; esac
+      case "$until" in ''|*[!0-9]*) until="" ;; esac
+      case "$at" in ''|*[!0-9]*) at=0 ;; esac
+      if [ -z "$pct" ]; then
+        [ -n "$until" ] || return 0
+        now=$(date +%s)
+        [ "$now" -lt $(( until + $2 )) ] || return 0
+        reset="$until"
+        pct="$told"
+        [ "$now" -lt "$until" ] || pct=0
+      elif [ -z "$reset" ]; then
+        return 0
+      elif [ -z "$until" ] || [ "$reset" -gt "$until" ] || { [ "$reset" -eq "$until" ] && [ "$pct" -gt "$told" ]; }; then
+        printf '%s %s %s\n' "$pct" "$reset" "$(date +%s)" > "$file"
+      elif [ "$reset" -eq "$until" ] && [ "$log" -nt "$file" ]; then
+        now=$(date +%s)
+        if [ "$pct" -eq "$told" ] || [ $(( now - at )) -gt 1800 ]; then
+          printf '%s %s %s\n' "$pct" "$reset" "$now" > "$file"
+        else
+          pct="$told"
+        fi
+      elif [ "$reset" -eq "$until" ]; then
+        pct="$told"
+      fi
+    }
     # __window <label> <json key> <window seconds> <date format>: one usage part, or nothing.
     __window() {
       local obj="" pct="" reset="" re
       re="\"$2\"${__s}:${__s}\\{([^}]*)\\}"
-      [[ $input =~ $re ]] || return 0
-      obj="${BASH_REMATCH[1]}"
+      [[ $input =~ $re ]] && obj="${BASH_REMATCH[1]}"
       re="\"used_percentage\"${__s}:${__s}([0-9]+)(\\.([0-9]))?"
-      [[ $obj =~ $re ]] || return 0
-      pct="${BASH_REMATCH[1]}"
-      [ "${BASH_REMATCH[3]:-0}" -ge 5 ] && pct=$(( pct + 1 ))
-      re="\"resets_at\"${__s}:${__s}([0-9]+)"
-      [[ $obj =~ $re ]] && reset="${BASH_REMATCH[1]}"
+      if [[ $obj =~ $re ]]; then
+        pct="${BASH_REMATCH[1]}"
+        [ "${BASH_REMATCH[3]:-0}" -ge 5 ] && pct=$(( pct + 1 ))
+        re="\"resets_at\"${__s}:${__s}([0-9]+)"
+        [[ $obj =~ $re ]] && reset="${BASH_REMATCH[1]}"
+      fi
+      __newest "$2" "$3"
+      [ -n "$pct" ] || return 0
       local win=$3 idx filled colour marker=-1 pace="" reset_text="" bar="" i=0 remaining elapsed projected when
       idx=$(( (pct - 1) / 10 ))
       [ "$idx" -lt 0 ] && idx=0
@@ -151,12 +192,11 @@
       case "$__orche_key" in
         ''|*[!a-z0-9-]*) ;;
         *)
-          __orche_line="${ORCHE_HOME:-$__here}/status/$__orche_key.line"
-          if [ -f "$__orche_line" ]; then
+          for __orche_line in "${ORCHE_HOME:-$__here}/status/$__orche_key".{line,peer}; do
             __orche_text=""
-            IFS= read -r __orche_text < "$__orche_line"
+            [ -f "$__orche_line" ] && IFS= read -r __orche_text < "$__orche_line"
             [ -n "$__orche_text" ] && printf '%s\n' "$__orche_text"
-          fi
+          done
           ;;
       esac
       break

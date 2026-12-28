@@ -101,7 +101,14 @@ colour:
 | `$10.75 today` | today's spend |
 | `PAUSED …` | the whole line, red, while a spend cap or a pause holds |
 
-Zero counters are omitted. The snippet walks up from the session directory to the first
+Zero counters are omitted. When an add-on follows the same project on another machine, that machine's line is printed
+under this one.
+
+In Orche's own line, the usage gauges (`Session`, `Weekly`) are the newest figure any window of the same Claude account
+was told. Claude Code gives a window its figure only with that window's own answers and drops it when the usage is reset,
+so a quiet window would show an old figure, or none after the reset. Until the first answer after a reset it is 0%.
+
+The snippet walks up from the session directory to the first
 `.orche/project` file (one line: the project key, written by `orche init`) and prints the cached
 `~/.claude/orche/status/<proj>.line` using shell builtins only. `orche feat` and `orche stage`
 refresh that file; run `orche statusline` inside the project to refresh it by hand (for example

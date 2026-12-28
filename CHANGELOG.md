@@ -3,6 +3,25 @@
 All notable changes to Orche are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow semantic versioning.
 
+## 0.29.0 — 2026-12-28
+
+### Added
+
+- The usage gauges stay in the status line. Claude Code tells each window its usage only with that window's own answers,
+  and drops the figure when the week is reset, so after a reset every quiet window lost its `Weekly` gauge. The windows
+  of one account now share the newest figure.
+- For add-ons: Main's newest replies are kept in a file, so that an add-on can follow a project from another machine;
+  such an add-on can file news that Main has to tell the owner, also without waking it, and put a second line under the
+  project's status line.
+
+### Fixed
+
+- Every note of an add-on wakes Main. From the second one after the owner's last message on, Orche took it for the same
+  report again, and it waited for the next prompt.
+- Reports that do not fit into one turn wait for the next one, also urgent ones. Before, the text was cut and the rest
+  counted as read.
+- A report another process removes while Main's inbox is read no longer stops the others from being shown.
+
 ## 0.28.0 — 2026-12-27
 
 ### Added

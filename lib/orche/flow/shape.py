@@ -4,8 +4,8 @@ Repeat: when the previous pointer from the same sender for the same unit in the 
 inbox (pending or drained) has the same `brief_rev` and `status`, the new one gets `quiet: true`
 and `repeat: <n>` (n counts the run of equal reports, 2 for the first repeat): injected at the next
 prompt, never wakes, never escalated, urgent or not. Text is not compared. Only reports filed under a
-brief are shaped: not orche's own, a dispatch, a STOP, a runner's filing, an external request or a
-brief-less (`adhoc-`/`xreq-`) unit. Only pointers since the project's window W (guard.window: the owner's
+brief are shaped: not orche's own, an add-on's note, a dispatch, a STOP, a runner's filing, an external request
+or a brief-less (`adhoc-`/`xreq-`) unit. Only pointers since the project's window W (guard.window: the owner's
 last prompt or local midnight) count as the previous one, so a re-run the owner asked for wakes again.
 
 Lineage batch: a report that ends its unit (done, failed, stopped) is posted `quiet: "batch"` while its
@@ -22,10 +22,10 @@ REPEATS = 3          # `orche status` names a unit whose newest report repeated 
 
 def _report(ptr):
     """A unit session's report filed under a brief (not orche's own feedback, a dispatch, a STOP, a runner's
-    filing, a Staff errand's item (`via` staff or main), an external request or a brief-less unit)."""
+    filing, a Staff errand's item (`via` staff or main), an external request, a brief-less unit or an add-on)."""
     return not (ptr.get("from") in (None, "orche") or ptr.get("via") in ("dispatch", "runner", "staff", "main")
                 or ptr.get("status") in ("stop", "external-request")
-                or str(ptr.get("unit") or "").startswith(("adhoc-", "xreq-")))
+                or str(ptr.get("unit") or "").startswith(("adhoc-", "xreq-", "addon-")))
 
 
 def _order(path, ptr):

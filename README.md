@@ -8,9 +8,9 @@ For developers on macOS who want several agents on one repository without watchi
 ## What's new
 
 <!-- whats-new: scripts/release.py keeps the three newest -->
+- **0.29.0** (2026-12-28): The usage gauges stay in the status line when the week is reset, reports that do not fit into one turn wait instead of being cut, and an add-on can follow a project from another machine. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.29.0)
 - **0.28.0** (2026-12-27): A worker goes on where it was instead of reading everything again, sees the pictures you paste, gets only the standing orders its task needs, and Main asks in words you can answer without knowing the code. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.28.0)
 - **0.27.1** (2026-12-27): A worker can end its own dev server again: on macOS one that renames itself (`next dev`) looked like somebody else's. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.27.1)
-- **0.27.0** (2026-12-26): A worker can no longer close your windows or another project's server by mistake: a command that ends programs is checked before it runs. [Notes](https://github.com/0xMoomi/orche/releases/tag/v0.27.0)
 <!-- /whats-new -->
 
 Every version: [releases](https://github.com/0xMoomi/orche/releases) and [CHANGELOG.md](CHANGELOG.md).
@@ -52,7 +52,7 @@ Re-running it on a Mac that already has Orche keeps that install (its folder and
 - A first message from Main: the install banner, how Orche works, what was made and what you can switch on any time (also in `<project>/.orche/SETUP.md`).
 - Nothing committed to your repository: the project's Orche files (`.orche/`, `PROJECT_CARD.md`, `AGENTS.md`) stay untracked.
 - A status line in Main's pane, in your language (English or Korean) and in colour: what waits on you and what runs first, then each division's running/assigned workers and today's spend (`⚠ waiting 2 · ▶ running 3 (oldest 22m/30m) · BUILD 3/8 · … · $4.20 today`), with `⚠ stalled 1` when a worker has printed nothing for 10 minutes.
-- Orche's own status line: your branch, the model and its effort, your plan usage (session and weekly, with when each resets), then the project line above. If you already have a status line, Orche keeps it and adds only the project line under it, and Main asks you once at setup which one you want. Orche never edits your status line file.
+- Orche's own status line: your branch, the model and its effort, your plan usage (session and weekly, with when each resets, the same newest figure in every window), then the project line above. If you already have a status line, Orche keeps it and adds only the project line under it, and Main asks you once at setup which one you want. Orche never edits your status line file.
 - Notifications: Orca shows one when Main ends a reply, and Orche rings Main's tab when a decision still waits after 30 minutes; Orca shows that ring as its own notification when its Terminal Bell notifications are on (Settings > Notifications > Terminal Bell; `orche doctor` says if they are off). Missed one? Main's workspace stays marked unread in Orca's sidebar after every turn Orche started there, until you open it or type there.
 - Files: the install in `~/orche`, config, registry and logs in `~/.claude/orche`, units and briefs in `<project>/.orche`, the heartbeat in `~/Library/LaunchAgents/com.orche.reconcile.plist`.
 - Spend per day: every division is a Claude Code session on your own plan; `orche status` shows each project's spend today, `orche metrics` the detail.

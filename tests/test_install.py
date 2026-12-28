@@ -947,6 +947,17 @@ class StatuslineScriptTest(support.TempHomeCase):
         lines = ANSI.sub("", self.run_sh(self.payload())).splitlines()
         self.assertEqual(lines, ["⎇ feat-x │ Fable 5.2 · high", "BUILD●"])
 
+    def test_the_projects_line_from_another_machine_comes_under_it(self):
+        self.project()
+        peer = self.dir / "status" / "acme-shop.peer"
+        peer.write_text("host · BUILD● 2\nanything else\n")
+        lines = ANSI.sub("", self.run_sh(self.payload())).splitlines()
+        self.assertEqual(lines[1:], ["BUILD●", "host · BUILD● 2"])
+        (self.dir / "status" / "acme-shop.line").unlink()
+        self.assertEqual(ANSI.sub("", self.run_sh(self.payload())).splitlines()[1:], ["host · BUILD● 2"])
+        peer.write_text("\n")
+        self.assertEqual(len(self.run_sh(self.payload()).splitlines()), 1)
+
     def test_a_staff_pane_gets_the_staff_label_without_a_marker(self):
         self.project()
         base = {"PATH": "/usr/bin:/bin", "HOME": str(self.home)}
@@ -989,6 +1000,99 @@ class StatuslineScriptTest(support.TempHomeCase):
         five = {"used_percentage": 12, "resets_at": self.now - 600}
         out = ANSI.sub("", self.run_sh(self.payload({"five_hour": five})))
         self.assertEqual(out, "⎇ feat-x │ Fable 5.2 · high │ Session: 12% ▓▓▓ ░░░ ░░░ ░░░ ░░░ ░░░ ░░░\n")
+
+    # -- the newest figure of every window (one account) --
+    def line(self, seven=None, five=None, env=None):
+        limits = {k: v for k, v in (("seven_day", seven), ("five_hour", five)) if v is not None}
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), **(env or {})}
+        out = ANSI.sub("", self.run_sh(self.payload(limits or None, transcript_path=getattr(self, "transcript", "")),
+                                       env=env))
+        self.assertTrue(out.startswith("⎇ feat-x │ Fable 5.2 · high"), out)
+        return out[len("⎇ feat-x │ Fable 5.2 · high"):].strip(" │\n")
+
+    def test_a_window_without_a_figure_shows_the_newest_of_another(self):
+        """Seen live: the week ended at 16:00, Claude Code dropped the figure from every window, and gave it again only
+        with that window's next answer: the quiet ones showed no gauge at all."""
+        (self.dir / "status").mkdir()
+        week, text = self.weekly()
+        self.assertEqual(self.line(), "")
+        self.assertEqual(self.line(week), text)
+        self.assertEqual(self.line(), text)
+        for older in (dict(week, used_percentage=61), dict(week, used_percentage=8)):
+            self.assertEqual(self.line(older), text)                  # an older answer of the same week
+        self.assertTrue(self.line(dict(week, used_percentage=80)).startswith("Weekly: 80% "))
+        self.assertTrue(self.line(week).startswith("Weekly: 80% "))
+
+    def test_after_the_reset_a_window_without_a_figure_shows_an_empty_gauge_until_the_first_answer(self):
+        (self.dir / "status").mkdir()
+        self.line({"used_percentage": 97, "resets_at": self.now + 2})
+        path = next((self.dir / "status").glob("limits-seven_day*"))
+        path.write_text(f"97 {self.now - 5}\n")
+        self.assertEqual(self.line(), "Weekly: 0% ░░░ ░░░ ░░░ ░░░ ░░░ ░░░ ░░░")
+        fresh = self.now + 7 * 86400 - 60
+        self.assertTrue(self.line({"used_percentage": 1, "resets_at": fresh}).startswith("Weekly: 1% "))
+        self.assertTrue(self.line().startswith("Weekly: 1% "))
+        self.assertRegex(path.read_text(), rf"^1 {fresh} \d+\n$")
+        path.write_text(f"97 {self.now - 8 * 86400}\n")               # a whole window ago: nothing is known
+        self.assertEqual(self.line(), "")
+
+    def test_both_windows_are_shared_each_with_its_own_reset(self):
+        (self.dir / "status").mkdir()
+        week, text = self.weekly()
+        both = self.line(week, five={"used_percentage": 12, "resets_at": self.now + 3600})
+        self.assertTrue(both.startswith("Session: 12% ") and both.endswith(text), both)
+        self.assertEqual(self.line(), both)
+        self.assertEqual(self.line(week), both)
+
+    def test_a_figure_that_went_down_within_the_week_replaces_one_nobody_confirmed_lately(self):
+        """A larger plan, or usage given back: the same reset with less used."""
+        (self.dir / "status").mkdir()
+        week, _text = self.weekly()
+        log = self.home / "s.jsonl"
+        log.write_text("x")
+        self.transcript = str(log)
+        lower = dict(week, used_percentage=20)
+        self.line(dict(week, used_percentage=90))
+        self.assertTrue(self.line(lower).startswith("Weekly: 90% "))      # it may be the older of two answers
+        path = next((self.dir / "status").glob("limits-seven_day*"))
+        told, reset, _at = path.read_text().split()
+        path.write_text(f"{told} {reset} {self.now - 3600}\n")
+        os.utime(path, (self.now - 3600,) * 2)
+        os.utime(log, (self.now - 7200,) * 2)
+        self.assertTrue(self.line(lower).startswith("Weekly: 90% "))      # this window was quiet for longer
+        os.utime(log, (self.now, self.now))
+        path.write_text(f"{told} {reset} {self.now - 1700}\n")
+        os.utime(path, (self.now - 1700,) * 2)
+        self.assertTrue(self.line(lower).startswith("Weekly: 90% "))      # told less than 30 minutes ago
+        self.line(dict(week, used_percentage=90))                         # another window confirms it just now
+        self.assertGreaterEqual(int(path.read_text().split()[2]), self.now)
+        os.utime(log, (self.now + 60,) * 2)
+        self.assertTrue(self.line(lower).startswith("Weekly: 90% "))
+        path.write_text(f"{told} {reset} {self.now - 3600}\n")
+        os.utime(path, (self.now - 3600,) * 2)
+        self.assertTrue(self.line(lower).startswith("Weekly: 20% "))
+        self.assertTrue(self.line().startswith("Weekly: 20% "))
+
+    def test_each_account_has_its_own_figures(self):
+        (self.dir / "status").mkdir()
+        week, text = self.weekly()
+        self.assertEqual(self.line(week, env={"CLAUDE_CONFIG_DIR": "/profiles/one two/home"}), text)
+        self.assertEqual(self.line(env={"CLAUDE_CONFIG_DIR": "/profiles/one two/home"}), text)
+        self.assertEqual(self.line(env={"CLAUDE_CONFIG_DIR": "/profiles/other/home"}), "")
+        self.assertEqual(self.line(), "")
+
+    def test_a_damaged_figure_or_no_folder_costs_nothing(self):
+        week, text = self.weekly()
+        self.assertEqual((self.line(week), self.line()), (text, ""))           # no status folder: not shared
+        (self.dir / "status").mkdir()
+        self.line(week)
+        path = next((self.dir / "status").glob("limits-seven_day*"))
+        for damaged in ("", "\n", "x y\n", "12\n", "12 y\n", "5 $(touch owned)\n",
+                        "$(touch owned) 5\n", f"-3 {self.now + 60}\n"):
+            path.write_text(damaged)
+            self.assertEqual(self.line(), "", damaged)
+            self.assertEqual(self.line(week), text, damaged)
+        self.assertFalse((self.home / "owned").exists())
 
     def test_no_jq_needed(self):
         self.assertNotIn("jq", SCRIPT.read_text())

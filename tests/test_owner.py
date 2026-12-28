@@ -113,10 +113,18 @@ class FitTest(support.TempHomeCase):
         self.assertLess(len(kept), len(items))
         self.assertLessEqual(len(text), 1500)
 
-    def test_a_lineage_record_is_cut_at_4000_and_a_report_at_1800(self):
-        """c120: LINEAGE.md is the request's record and carries up to LINEAGE_MAX; a REPORT.md stays at BODY_MAX."""
+    def test_urgent_ones_that_do_not_fit_wait_too_the_newest_ones(self):
+        items = [self.item(f"u-{i}", "blocked", owner="approve " + "s" * 300) for i in range(10)]
+        text, kept = inbox.fit(items, room=1500)
+        self.assertEqual([p["unit"] for _x, p in kept], [f"u-{i}" for i in range(len(kept))])
+        self.assertTrue(0 < len(kept) < 10)
+        self.assertLessEqual(len(text), 1500)
+
+    def test_a_lineage_record_and_a_main_reply_are_cut_at_4000_and_a_report_at_1800(self):
+        """c120: LINEAGE.md is the request's record and carries up to LINEAGE_MAX, and so does another Main's or this
+        Main's whole reply (REPLY.md); a REPORT.md stays at BODY_MAX."""
         self.assertEqual((inbox.LINEAGE_MAX, inbox.BODY_MAX), (4000, 1800))
-        for name, limit in (("LINEAGE.md", 4000), ("REPORT.md", 1800)):
+        for name, limit in (("LINEAGE.md", 4000), ("REPLY.md", 4000), ("REPORT.md", 1800)):
             with self.subTest(name=name):
                 path = self.home / name.split(".")[0] / name
                 path.parent.mkdir(parents=True)

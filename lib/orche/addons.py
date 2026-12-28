@@ -208,26 +208,29 @@ def state_dir(name) -> Path:
     return path
 
 
-def note(project, source, summary, body=None, urgent=False) -> bool:
+def note(project, source, summary, body=None, urgent=False, tell=False, quiet=False):
     """One `info` report from add-on `source` into `project`'s Main inbox, as the janitor asks the owner:
-    `body`, when given, is written under state_dir(source)/notes/ and passed as report_path. False, and
+    `body`, when given, is written under state_dir(source)/notes/ and passed as report_path. `tell`: it is news for
+    the owner, so Main sees `body` in full and has to tell it (inbox.TELL_LINE). `quiet`: it wakes nobody and comes
+    with Main's next prompt. Returns the pointer's file, which is gone from there once Main read it; None, and
     nothing filed, when the project has no Main or is paused."""
     from . import inbox, registry, roster
     from .flow import guard
     folder = state_dir(source) / "notes"   # a bad `source` raises before anything is filed
     main = roster.Roster(registry.load()).main(project)
     if main is None or guard.paused(project):
-        return False
+        return None
     report = ""
     if body is not None:
         stem = f"{util.now_iso().replace(':', '-')}-{util.slugify(project)}"
-        path, n = folder / f"{stem}.md", 1
+        end = "/REPLY.md" if tell else ".md"       # REPLY.md stands in the inbox block itself (inbox.BODY_FILES)
+        path, n = folder / f"{stem}{end}", 1
         while path.exists():
             n += 1
-            path = folder / f"{stem}-{n}.md"
+            path = folder / f"{stem}-{n}{end}"
         util.atomic_write(path, body if body.endswith("\n") else body + "\n")
         report = str(path)
     sender = f"addon-{source}"
-    inbox.post(inbox.make(sender, sender, main.session, "info", brief_rev=0, urgent=urgent, summary=summary,
-                          report_path=report))
-    return True
+    return inbox.post(inbox.make(sender, sender, main.session, "info", brief_rev=0, urgent=urgent or quiet,
+                                 summary=summary, report_path=report, tell=tell or None,
+                                 quiet=f"addon-{source}" if quiet else None))

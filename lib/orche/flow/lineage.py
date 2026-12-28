@@ -54,19 +54,20 @@ def read_turn(session):
     return util.read_dict(turn_path(session))
 
 
-def write_turn(session, owner, lineages, at=None, errands=None, staff_only=False, unseen=None):
+def write_turn(session, owner, lineages, at=None, errands=None, staff_only=False, unseen=None, tell=0):
     """A new turn began for `session`: `owner` (the owner typed it) and the injected pointers' lineages.
     `at` is the time the turn read its inbox (an aware datetime); without one, now. Main's record also
     carries `errands` ({lineage: "close"|"handover"|"item"}, errand.turn_errands) and `staff_only` (an Orche
     turn that took only errand items: its reply goes to Staff, dispatch.handle_stop), and `unseen` when the turn
-    was shown what the owner has not seen ({n, prs}, flow/unseen.py block). A prompt inside the turn adds `read`,
+    was shown what the owner has not seen ({n, prs}, flow/unseen.py block), and `tell`: how many reports it was shown
+    that are news for the owner (inbox.TELL_LINE). A prompt inside the turn adds `read`,
     when it read the inbox again, and `asked` when the owner wrote it into a turn Orche started."""
     path = turn_path(session)
     path.parent.mkdir(parents=True, exist_ok=True)
     stamp = at.isoformat(timespec="seconds") if at is not None else util.now_iso()
     util.write_json(path, {"owner": bool(owner), "lineages": sorted(set(lineages)), "at": stamp,
                            "started": None, "errands": dict(errands or {}), "staff_only": bool(staff_only),
-                           **({"unseen": unseen} if unseen else {})})
+                           **({"unseen": unseen} if unseen else {}), **({"tell": tell} if tell else {})})
 
 
 def begin_turn(session, owner):

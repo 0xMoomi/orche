@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import (brief, config, deliver, donegate, inbox, log, mask, orca, pictures, registry, roster, runs, staff,
                transcript, units, util, vendors)
-from .flow import guard, lineage, owner, unseen
+from .flow import guard, lineage, owner, replies, unseen
 
 # ---- targets -------------------------------------------------------------
 
@@ -620,11 +620,12 @@ UNFINISHED = ("[orche] This turn is not over: your reply is not yet what the own
 def _unfinished(who, turn, text) -> bool:
     """Main's turn ends before what it owes the owner. Orche started it, so nobody may be there to say go on, and its
     final message has no closing line (R-FLOW-6: Main named its next step and stopped), or nothing else although the
-    turn was shown what the owner has not seen (R-VIS-7). A turn whose reply goes to Staff alone owes nothing here."""
+    turn was shown what the owner has not seen (R-VIS-7) or news for them (inbox.TELL_LINE). A turn whose reply goes
+    to Staff alone owes nothing here."""
     if not _orche_turn(who, turn, staff_too=False) or turn.get("staff_only"):
         return False
     tag, lines = _shape(text)
-    owed = (turn.get("unseen") or {}).get("n")
+    owed = ((turn.get("unseen") or {}).get("n") or 0) + (turn.get("tell") or 0)
     if tag != "none" and not (owed and lines <= 1):
         return False
     log.log("events", f"main sent back project={who.member.project} tag={tag} lines={lines}"
@@ -638,6 +639,11 @@ def _shape(text) -> tuple:
     return hit[0] if hit else "none", sum(1 for ln in str(text or "").splitlines() if ln.strip())
 
 
+def _asked(project) -> tuple:
+    a = owner.read_ask(project) or {}
+    return a.get("text"), a.get("at")
+
+
 def _closing(project, text, session, turn=_UNREAD, errand=False) -> None:
     """flow.owner.closing for Main's final message, with the turn's start (the prompt hook's turn record,
     lineage.read_turn; `turn` when the caller read it): a tag covers the reports that turn read; never fails
@@ -646,7 +652,7 @@ def _closing(project, text, session, turn=_UNREAD, errand=False) -> None:
     ` unseen=<n> left_out=<m>` when the turn was shown n things the owner had not seen, m of whose pull requests
     the reply does not name. The reply is then the window's newest (unseen.replied).
     `errand`: the reply went to Staff (a `staff_only` turn): the event says ` errand=1` and nothing waits on
-    the owner here, so owner.closing is skipped."""
+    the owner here, so owner.closing is skipped. Every other reply is kept for a reader outside (replies.keep)."""
     try:
         if turn is _UNREAD:
             turn = _turn(session)
@@ -657,8 +663,11 @@ def _closing(project, text, session, turn=_UNREAD, errand=False) -> None:
         log.log("events", f"main reply project={project} by={by} tag={tag} lines={lines}"
                           + (f" unseen={owed['n']} left_out={len(left)}" if owed.get("n") else "")
                           + (" errand=1" if errand else ""))
-        unseen.replied(project, turn, lines, tag, len(left), staff=errand, now=now)     # never raises
+        whole = unseen.replied(project, turn, lines, tag, len(left), staff=errand, now=now)     # never raises
         if not errand:
+            before = _asked(project)
             owner.closing(project, text, now, turn_at=units.parse_iso((turn or {}).get("at")))
+            spoke = "owner" if (turn or {}).get("asked") else by       # they wrote into a turn Orche started
+            replies.keep(project, spoke, tag, text, tag == "OWNER" and _asked(project) != before, whole)
     except Exception as exc:  # noqa: BLE001 - fail-open
         log.log("hooks", f"dispatch: closing line for {project}: {type(exc).__name__}")
